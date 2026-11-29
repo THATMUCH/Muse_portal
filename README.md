@@ -1,6 +1,6 @@
 # Portal Muse
 
-Turn a **Meta Portal 10"** into a [Muse](https://gadgets.muse.ai) gadget and a quiet home screen:
+Turn a **Meta Portal 10" or Portal Mini** into a [Muse](https://gadgets.muse.ai) gadget and a quiet home screen:
 voice and video calls with your Muse, hands free with "Hey Muse" or a phrase of your own, and a screen your
 Muse can use.
 
@@ -99,11 +99,13 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 | Web page hand-off, send to phone, alarms, voice requests other than volume and lights | New: unit tests only |
 | Bluetooth, side chat | Unit tests only |
 | Token rotation | Unit tests only |
+| Portal Mini: install, pairing, home screen and cards, wake phrase, video call, tiles | Tried on a real device |
+| Two Portals side by side with the same wake phrase | Tried once: both woke and the second video call was refused |
 | Other Portal models | Unknown |
 
 ## Requirements
 
-- A Meta Portal 10" running **Android 10**, with ADB enabled (Settings > Debug; the Portal's settings
+- A Meta Portal 10" or Portal Mini running **Android 10**, with ADB enabled (Settings > Debug; the Portal's settings
   may ask for a WhatsApp or Facebook account). ADB turns off at every reboot.
 - A computer with Android Studio (JDK 17 or later), Android SDK 35, **NDK 28.2.13676358** and
   **CMake 3.22.1**.
@@ -238,6 +240,9 @@ speech model before building. Nothing is trained: you type your phrase on the de
 
 Build and install as above, then choose **Voice and calls > Wake words > A phrase of your choice** and type
 two to four words.
+
+Two Portals within earshot of each other do not coordinate: give each one its own wake phrase.
+With both on the same computer, pick the device with `adb -s <serial>` or `ANDROID_SERIAL`.
 
 - The default is the French [Vosk](https://alphacephei.com/vosk/models) model (Apache 2.0, a 40 MB
   download; the app grows from about 21 to 63 MB). Pass another model name and its checksum for another
