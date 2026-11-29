@@ -67,7 +67,9 @@ class PreRollTest {
         for (value in 1..20) source.say(value)
         source.awaitDrained()
         // Stamps are 40, 80, … 800. The live tail starts at 500; the beep window covers the first stamps.
-        roll.retain { at -> WakeVideoPreRoll.keeps(at, connectedAtMillis = 800, beepAtMillis = 40) }
+        roll.retain { at ->
+            WakeVideoPreRoll.keeps(at, connectedAtMillis = 800, beepAtMillis = 40, mode = WakePreRollMode.LIVE)
+        }
         roll.minGapMillis = WakeVideoPreRoll.paceMillis(WakePreRollMode.LIVE)
         val start = System.nanoTime()
         assertEquals(listOf(13, 14, 15, 16, 17, 18, 19, 20), roll.values(8))
@@ -77,6 +79,55 @@ class PreRollTest {
         assertNull(roll.read())
         roll.stop()
         roll.join(1_000)
+    }
+
+    @Test fun aMarkedWindowIsSkippedAndTheRestStaysInOrder() {
+        var tick = 0L
+        val source = Source()
+        val roll = PreRoll(source::next, capacity = 20, minGapMillis = 0, clock = { tick += 40; tick })
+        for (value in 1..8) source.say(value)
+        source.awaitDrained()
+        // Stamps are 40, 80, … Values 2, 3 and 4 fall in [80, 200).
+        roll.skip(80, 200)
+        assertEquals(listOf(1, 5, 6, 7, 8), roll.values(5))
+        source.end()
+        assertNull(roll.read())
+        roll.stop()
+        roll.join(1_000)
+    }
+
+    @Test fun gradualKeepsTheEarlyBacklogAndThenWaitsOutTheChunk() {
+        var tick = 0L
+        val source = Source()
+        val roll = PreRoll(source::next, capacity = 30, minGapMillis = 0, clock = { tick += 40; tick })
+        for (value in 1..10) source.say(value)
+        source.awaitDrained()
+        val kept = roll.retain { at ->
+            WakeVideoPreRoll.keeps(at, connectedAtMillis = 400, beepAtMillis = 40, mode = WakePreRollMode.GRADUAL)
+        }
+        assertEquals(6, kept.size)
+        roll.minGapMillis = WakeVideoPreRoll.gapMillis(kept.size * WakeVideoPreRoll.FRAME_MILLIS, 0)
+        assertEquals(WakeVideoPreRoll.FRAME_MILLIS, roll.minGapMillis)
+        val start = System.nanoTime()
+        assertEquals(listOf(5, 6), roll.values(2))
+        val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue("two chunks at real time took ${elapsed}ms", elapsed >= WakeVideoPreRoll.FRAME_MILLIS)
+        source.end()
+        roll.stop()
+        roll.join(1_000)
+    }
+
+    @Test fun sixteenKilohertzKeepsFortyMilliseconds() {
+        val samples = 960
+        val pcm = ByteArray(samples * 2)
+        for (i in 0 until samples) {
+            pcm[2 * i] = (1_000 and 0xff).toByte()
+            pcm[2 * i + 1] = (1_000 shr 8).toByte()
+        }
+        val down = Upsampler.to16k(pcm)
+        assertEquals(640 * 2, down.size)
+        assertEquals(1_000, (down[0].toInt() and 0xff) or (down[1].toInt() shl 8))
+        assertEquals(0, Upsampler.to16k(ByteArray(0)).size)
     }
 
     @Test fun doublingTheRateInterpolatesAcrossFrames() {

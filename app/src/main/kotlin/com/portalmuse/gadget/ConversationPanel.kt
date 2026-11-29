@@ -180,6 +180,21 @@ class ConversationPanel(
         startListening()
     }
 
+    /**
+     * The words already captured while the call connected. Same upload as a voice note recorded now.
+     * The sound is not logged.
+     */
+    fun sendCaptured(pcm: ByteArray) {
+        Log.i(TAG, "voice note: sending what was said while connecting")
+        if (!isOpen) show()
+        val wav = Wav.encode(pcm, 16_000)
+        val duration = pcm.size * 1000L / (16_000 * 2)
+        Trace.info(DiagFormat.voiceUpload(wav.size, duration))
+        send { chat, progress, cancelled ->
+            chat.sendVoice(wav, progress, cancelled, settings.spokenReplies)
+        }
+    }
+
     fun reloadAvatar() = avatar.reload()
 
     /** The call button only appears once the Portal is paired and the panels are closed. */

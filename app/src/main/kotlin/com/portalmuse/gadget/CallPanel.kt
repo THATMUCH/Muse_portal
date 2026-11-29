@@ -21,6 +21,7 @@ import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
 import com.portalmuse.core.openVoiceNoteAfterWake
+import com.portalmuse.core.sendCapturedUtterance
 
 private const val MICROPHONE_REQUEST = 8
 /** Time to read why the call ended, before going back to the home screen. */
@@ -42,6 +43,8 @@ class CallPanel(
     private val onHangUp: () -> Unit,
     /** A wake call heard nothing or could not connect: the voice note takes over. */
     private val onWakeFailed: () -> Unit = {},
+    /** Words already captured while connecting, sent as a voice note after Muse set them aside. */
+    private val onCaptured: (ByteArray) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -224,10 +227,12 @@ class CallPanel(
             video = screen.takeIf { video },
             onEvent = { event -> main.post { if (call === started) received(event) } },
             onEnd = { outcome ->
+                val spoken = started.capturedUtterance
+                val suppressed = started.inputSuppressed
                 main.post {
                     if (call === started) {
                         call = null
-                        ended(outcome)
+                        ended(outcome, spoken, suppressed)
                     } else if (releasing === started) {
                         releasing = null
                         onVisibility()
@@ -318,7 +323,10 @@ class CallPanel(
     /** What the drawing and the sounds say about each step of a call. */
     private fun follow(event: CallEvent) {
         when (event) {
-            CallEvent.Connected -> cue(CueView.State.LISTENING)
+            CallEvent.Connected -> {
+                cue(CueView.State.LISTENING)
+                if (videoCall) announceTurn()
+            }
             is CallEvent.Heard -> cue(if (event.final) CueView.State.THINKING else CueView.State.HEARING)
             is CallEvent.Speaking -> {
                 cue(if (event.speaking) CueView.State.SPEAKING else CueView.State.LISTENING)
@@ -335,6 +343,17 @@ class CallPanel(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * "Your turn" as a sound, not only the words on screen. A wake call must not hush the microphone:
+     * hush would replace the backlog, which is the question, with silence. The cue itself is marked and
+     * not sent. A call opened by tapping has no backlog, so the microphone is hushed as for the other cues.
+     */
+    private fun announceTurn() {
+        if (!settings.callSounds) return
+        if (wakeCall) call?.noteTurnCue() else call?.hush(SOUND_HUSH_MS)
+        Chime.yourTurn()
     }
 
     private fun sound(play: () -> Unit) {
@@ -457,10 +476,18 @@ class CallPanel(
         show(interrupt = false, inCall = true)
     }
 
-    private fun ended(outcome: MuseCall.Outcome) {
+    private fun ended(outcome: MuseCall.Outcome, utterance: ByteArray? = null, suppressed: Boolean = false) {
         val result = (outcome as? MuseCall.Outcome.Finished)?.result
         val end = (result as? CallResult.Ended)?.end
         val failure = (result as? CallResult.Failed)?.failure
+        if (utterance != null && utterance.isNotEmpty() && sendCapturedUtterance(
+                wakeCall, settings.voiceNoteFallback, hadSpeechWhileConnecting = true, suppressed, end,
+            )
+        ) {
+            close()
+            onCaptured(utterance)
+            return
+        }
         if (openVoiceNoteAfterWake(
             wakeCall, settings.voiceNoteFallback, outcome is MuseCall.Outcome.Unreachable, end, failure,
         )) {

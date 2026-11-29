@@ -56,6 +56,17 @@ class MuseCall(
     @Volatile var silentSpeaker = false
         private set
 
+    /** Speech captured while a wake video call connected, at 16 kHz. Null when there was none. */
+    var capturedUtterance: ByteArray? = null
+        private set
+
+    /** The server set the turn aside (`hatch.voice.input_suppressed`). */
+    var inputSuppressed: Boolean = false
+        private set
+
+    /** The video call is about to play "your turn". A voice call does not call this. */
+    fun noteTurnCue() = wakeMic?.noteTurnCue()
+
     fun hangUp() {
         cancelled = true
         call?.hangUp()
@@ -98,6 +109,8 @@ class MuseCall(
                 Trace.error("call failed: ${e.javaClass.simpleName}")
                 Outcome.Unreachable(null)
             }
+            capturedUtterance = wakeMic?.capturedUtterance()
+            inputSuppressed = videoCall?.inputSuppressed == true
             wakeMic?.close()
             Trace.note("call ended: ${describe(outcome)}")
             onEnd(outcome)

@@ -238,6 +238,9 @@ class VideoCall(
     @Volatile private var museAudible = 0
     @Volatile private var speechStarted = false
     @Volatile private var speechSuppressed = false
+
+    /** Muse dropped a turn (`hatch.voice.input_suppressed`). The words are not kept. */
+    val inputSuppressed: Boolean get() = speechSuppressed
     @Volatile private var musePeak = 0.0
 
     private fun sendLoop(session: MediaSession) {
