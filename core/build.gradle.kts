@@ -16,7 +16,7 @@ kotlin {
 dependencies {
     // X25519 and HKDF. Android 10 does not have X25519 in its public APIs.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
-    api("com.squareup.okhttp3:okhttp:4.12.0")
+    api("com.squareup.okhttp3:okhttp:5.5.1")
     // Android provides org.json; on the test JVM the Maven artifact is used.
     compileOnly("org.json:json:20260814")
     testImplementation("org.json:json:20260814")
