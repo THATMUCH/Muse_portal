@@ -18,6 +18,7 @@ import com.portalmuse.core.CallEnd
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
+import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
 
 private const val MICROPHONE_REQUEST = 8
@@ -196,6 +197,7 @@ class CallPanel(
         exchange = TileExchange()
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wakeMic?.close()
+            Trace.error(DiagFormat.microphone(false))
             stopped(tr(
                 "Allow the microphone to make calls.",
                 "Autorisation du micro nécessaire pour appeler.",
@@ -207,6 +209,7 @@ class CallPanel(
             wakeMic?.close()
             return
         }
+        Trace.info(DiagFormat.microphone(true))
         videoCall = video
         status.text = if (wakeCall) tr("I'm listening, go ahead…", "Je vous écoute, parlez…") else "Connexion…"
         show(interrupt = false, inCall = true)

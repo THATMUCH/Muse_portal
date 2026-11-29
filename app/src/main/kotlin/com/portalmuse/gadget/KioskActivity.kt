@@ -76,6 +76,7 @@ private const val CHIP_ALARMS = 2
 class KioskActivity : Activity(), ScreenPresenter {
     private lateinit var settings: Settings
     private lateinit var menu: MaintenanceMenu
+    private lateinit var diagnostics: DiagnosticsPanel
     private var orientationShown = 0
     private lateinit var conversation: ConversationPanel
     private lateinit var phone: CallPanel
@@ -140,10 +141,12 @@ class KioskActivity : Activity(), ScreenPresenter {
         menu = MaintenanceMenu(
             this, settings, onWakeWordChanged = ::restartListening, onHomeChanged = ::homeChanged,
             tell = { conversation.sendShortcut(it) },
-        ) {
-            web.clearHistory()
-            loadDashboard()
-        }
+            reload = {
+                web.clearHistory()
+                loadDashboard()
+            },
+            onDiagnostics = { diagnostics.open() },
+        )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this)
         Ui.apply(settings.theme)
@@ -188,6 +191,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         tiles = TilesPanel(this, root) { panelsChanged() }
         wakeUp = AlarmPanel(this, root) { panelsChanged() }
         notices = Notices(this, root) { refreshAmbience() }
+        diagnostics = DiagnosticsPanel(this, root)
         root.addView(pairingBanner)
         wakeHint = TextView(this).apply {
             text = tr("Say “Hey Muse”", "Dites « Hey Muse »")
@@ -307,6 +311,7 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (::diagnostics.isInitialized) diagnostics.stop()
         web.destroy()
         super.onDestroy()
     }

@@ -83,6 +83,7 @@ class MaintenanceMenu(
     /** Sends a message to Muse in the user's name and shows its reply. */
     private val tell: (String) -> Unit,
     private val reload: () -> Unit,
+    private val onDiagnostics: () -> Unit,
 ) {
     private val secrets = SecretStore(activity)
 
@@ -103,6 +104,7 @@ class MaintenanceMenu(
             Entry(tr("Philips Hue lights", "Lumières Philips Hue"), ::lightsMenu),
             Entry("Routines", ::routinesMenu),
             Entry(tr("Muse connection", "Connexion à Muse"), ::connectionMenu),
+            Entry(tr("Diagnostics", "Diagnostic"), onDiagnostics),
             Entry(tr("Update the app", "Mettre à jour l'application"), ::checkUpdate),
             Entry(tr("Information", "Informations"), ::showInfo),
             Entry(tr("Leave the kiosk", "Quitter le kiosque")) { activity.finishAndRemoveTask() },

@@ -3,7 +3,6 @@ package com.portalmuse.gadget
 import android.os.Looper
 import android.os.Handler
 import android.content.Context
-import android.util.Log
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DeviceCommands
@@ -21,7 +20,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-private const val TAG = "PortalMuse"
 private const val TRANSPORT_TIMEOUT_S = 35L
 private const val WAKE_FIRST_TURN_MS = 15_000L
 /** In video we wait for the first answer, for lack of knowing what Muse heard. */
@@ -87,27 +85,28 @@ class MuseCall(
             val outcome = try {
                 run()
             } catch (e: UpgradeRejected) {
+                Trace.error("call: opening refused: HTTP ${e.status}")
                 Outcome.Unreachable(e.status)
             } catch (e: IOException) {
-                Log.w(TAG, "call: ${e.message}")
+                Trace.error("call: ${e.message}")
                 Outcome.Unreachable(null)
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "call: audio unavailable (${e.javaClass.simpleName})")
+                Trace.error("call: audio unavailable (${e.javaClass.simpleName})")
                 Outcome.NoAudio
             } catch (e: RuntimeException) {
                 // The type only: a message could contain a token.
-                Log.e(TAG, "call failed: ${e.javaClass.simpleName}")
+                Trace.error("call failed: ${e.javaClass.simpleName}")
                 Outcome.Unreachable(null)
             }
             wakeMic?.close()
-            Log.i(TAG, "call ended: ${describe(outcome)}")
+            Trace.note("call ended: ${describe(outcome)}")
             onEnd(outcome)
         }
     }
 
     private fun run(): Outcome {
         val pairing = SecretStore(context).pairing ?: return Outcome.Unreachable(null)
-        val log: (String) -> Unit = { Log.i(TAG, "call: $it") }
+        val log: (String) -> Unit = { Trace.note("call: $it") }
         val lookup = MuseHttp.api(context).fetchVms(pairing.accessToken, pairing.apiUrlV2, log)
         val vm = lookup.vms.firstOrNull { it.isDefault } ?: lookup.vms.firstOrNull()
             ?: return Outcome.Unreachable(lookup.status)

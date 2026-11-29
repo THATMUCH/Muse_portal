@@ -6,13 +6,17 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 /** Real WebSocket against a local server. */
 class WebSocketTest {
@@ -45,6 +49,37 @@ class WebSocketTest {
                 val error = assertThrows(UpgradeRejected::class.java) { OkHttpFrameSocket.connect(OkHttpClient(), url, "t", "u") }
                 assertEquals(code, error.status)
             }
+        }
+    }
+
+    /** A real HTTP 400 is reported once. OkHttp must not send the same bearer again. */
+    @Test fun http400IsReportedAndNotRetried() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400))
+            server.enqueue(MockResponse().setResponseCode(500))
+            val url = server.url("/").toString().replace("http:", "ws:")
+            val error = assertThrows(IOException::class.java) {
+                OkHttpFrameSocket.connect(OkHttpClient(), url, "jeton-vm", "portal-test")
+            }
+            assertTrue(error.message.orEmpty(), "HTTP 400" in error.message.orEmpty())
+            assertFalse(error is UpgradeRejected)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    /**
+     * The socket dies after the upgrade was written (the VM is resetting). Replaying it would present the
+     * same bearer a second time, which is the HTTP 400 seen on the next attempt.
+     */
+    @Test fun aDroppedUpgradeIsNotReplayed() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            server.enqueue(MockResponse().setResponseCode(400))
+            val url = server.url("/v1/noise").toString().replace("http:", "ws:")
+            assertThrows(IOException::class.java) {
+                OkHttpFrameSocket.connect(OkHttpClient(), url, "jeton-vm", "portal-test")
+            }
+            assertEquals(1, server.requestCount)
         }
     }
 }

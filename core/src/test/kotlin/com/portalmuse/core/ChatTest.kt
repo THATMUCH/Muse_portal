@@ -74,6 +74,7 @@ class ChatTest {
 
     private fun connect(
         vm: FakeVm, stalled: Long = 20_000, requestTimeout: Long = 60_000, sendTimeout: Long = 200_000,
+        log: (String) -> Unit = {},
     ): MuseChat {
         val registered = CountDownLatch(1)
         val created = LinkSession(vm, device, commands, executor, onRegistered = { registered.countDown() })
@@ -82,8 +83,18 @@ class ChatTest {
         assertTrue(registered.await(5, TimeUnit.SECONDS))
         return MuseChat(
             created, "homelink-abcdef", replyTimeoutMillis = 3_000, stalledReplyMillis = stalled,
-            requestTimeoutMillis = requestTimeout, sendTimeoutMillis = sendTimeout,
+            requestTimeoutMillis = requestTimeout, sendTimeoutMillis = sendTimeout, log = log,
         )
+    }
+
+    @Test fun aRefusedChatIsLoggedWithoutTheMessage() {
+        val lines = mutableListOf<String>()
+        val result = connect(vm(chatStatus = 400), log = lines::add).sendText("bonjour secret")
+        assertTrue(result is ChatResult.Failed)
+        val text = lines.joinToString("\n")
+        assertTrue(text, "request sent" in text)
+        assertTrue(text, "HTTP 400" in text)
+        assertTrue(text, "bonjour" !in text && "secret" !in text)
     }
 
     @Test fun textGoesToTheMainChatAndTheReplyStreamsBack() {

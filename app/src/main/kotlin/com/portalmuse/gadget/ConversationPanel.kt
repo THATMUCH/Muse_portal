@@ -27,6 +27,7 @@ import android.widget.ScrollView
 import com.portalmuse.core.ChatFailure
 import com.portalmuse.core.ChatProgress
 import com.portalmuse.core.ChatResult
+import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.History
 import com.portalmuse.core.MuseChat
 import com.portalmuse.core.Wav
@@ -359,6 +360,7 @@ class ConversationPanel(
         stopVoice()
         main.removeCallbacks(autoClose)
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Trace.error(DiagFormat.microphone(false))
             idle(tr(
                 "Allow the microphone to talk. The keyboard still works.",
                 "Autorisation du micro nécessaire pour parler. Le clavier reste possible.",
@@ -380,6 +382,7 @@ class ConversationPanel(
         talkButton(sending = true)
         talk.visibility = View.VISIBLE
         write.visibility = View.GONE
+        Trace.info(DiagFormat.microphone(true))
         recorder = VoiceRecorder(
             onLevel = { level.progress = (it * 100).toInt() },
             onDone = ::heard,
@@ -393,8 +396,13 @@ class ConversationPanel(
     private fun heard(result: VoiceRecorder.Result) {
         recorder = null
         when (result) {
-            is VoiceRecorder.Result.Audio -> send { chat, progress, cancelled ->
-                chat.sendVoice(Wav.encode(result.pcm, result.sampleRate), progress, cancelled, settings.spokenReplies)
+            is VoiceRecorder.Result.Audio -> {
+                val wav = Wav.encode(result.pcm, result.sampleRate)
+                val duration = result.pcm.size * 1000L / (result.sampleRate * 2)
+                Trace.info(DiagFormat.voiceUpload(wav.size, duration))
+                send { chat, progress, cancelled ->
+                    chat.sendVoice(wav, progress, cancelled, settings.spokenReplies)
+                }
             }
             VoiceRecorder.Result.Muted -> idle(tr(
                 "The microphone picks up nothing. Check the Portal's mute switch.",
@@ -455,7 +463,8 @@ class ConversationPanel(
                 ChatResult.Failed(ChatFailure.UNCERTAIN)
             }
             // Never the exchanged text in the logs.
-            Log.i(TAG, "conversation: ${describe(result)}")
+            val line = "conversation: ${describe(result)}"
+            if (result is ChatResult.Failed) Trace.error(line) else Trace.info(line)
             main.post { if (mine == turn) finished(result) }
         }
     }

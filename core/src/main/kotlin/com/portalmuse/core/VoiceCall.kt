@@ -283,6 +283,10 @@ class VoiceCall(
     private fun handle(event: JSONObject): CallEnd? {
         val kind = event.opt("type") as? String ?: throw CallProblem(CallFailure.PROTOCOL, "event without a type")
         count(kind)
+        if (kind == "error" || kind == "input_audio_buffer.speech_started" ||
+            kind == "input_audio_buffer.speech_stopped" ||
+            kind == "conversation.item.input_audio_transcription.completed"
+        ) log(DiagFormat.callEvent(kind))
         when (kind) {
             "error" -> {
                 serverError(event)

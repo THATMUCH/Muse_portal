@@ -270,6 +270,7 @@ class MuseChat(
             val first = try {
                 subscribe()
             } catch (e: IOException) {
+                log(DiagFormat.chatFailure(ChatFailure.NOT_SENT, null))
                 return ChatResult.Failed(ChatFailure.NOT_SENT)
             }
             subscription = first.first
@@ -278,18 +279,20 @@ class MuseChat(
                 first.first.close()
                 subscription = null
             } else if (first.second !in 200..299) {
+                log(DiagFormat.chatFailure(ChatFailure.NOT_SENT, first.second))
                 return ChatResult.Failed(ChatFailure.NOT_SENT, first.second)
             }
             body.put("output_modality", if (spoken) "voice" else "text").put("device_id", deviceId)
             sideChat?.let { body.put("session_id", it) }
+            val payload = body.toString().toByteArray()
+            log(DiagFormat.chatRequest(payload.size))
             val (status, response) = try {
-                request(
-                    ServiceType.DAEMON, "POST", "/chat/stream", body.toString().toByteArray(),
-                    timeoutMillis = sendTimeoutMillis,
-                )
+                request(ServiceType.DAEMON, "POST", "/chat/stream", payload, timeoutMillis = sendTimeoutMillis)
             } catch (e: IOException) {
+                log(DiagFormat.chatFailure(ChatFailure.UNCERTAIN, null))
                 return ChatResult.Failed(ChatFailure.UNCERTAIN)
             }
+            log(if (status in 200..299) "request HTTP $status" else DiagFormat.chatFailure(ChatFailure.REFUSED, status))
             if (status !in 200..299) return ChatResult.Failed(ChatFailure.REFUSED, status)
             val turn = MuseTurn(clock)
             if (!turn.acknowledge(response)) return ChatResult.Failed(ChatFailure.NO_REPLY)
@@ -345,12 +348,18 @@ class MuseChat(
             val stalled = text.isNotEmpty() && turn.stalled(now, stalledReplyMillis)
             if (turn.settled(now) || stalled || (text.isNotEmpty() && turn.complete(now))) {
                 summary(if (stalled) "reply written, task still open" else "reply finished")
+                log(DiagFormat.chatReply(partial = false))
                 return ChatResult.Answer(text, false, turn.messageIds())
             }
             if (!open || now >= deadline || cancelled()) {
                 summary(if (!open) "stream closed" else if (cancelled()) "abandon" else "deadline exceeded")
-                return if (text.isEmpty()) ChatResult.Failed(ChatFailure.NO_REPLY)
-                else ChatResult.Answer(text, true, turn.messageIds())
+                return if (text.isEmpty()) {
+                    log(DiagFormat.chatFailure(ChatFailure.NO_REPLY, null))
+                    ChatResult.Failed(ChatFailure.NO_REPLY)
+                } else {
+                    log(DiagFormat.chatReply(partial = true))
+                    ChatResult.Answer(text, true, turn.messageIds())
+                }
             }
             try {
                 val chunk = subscription.read(POLL_MS)

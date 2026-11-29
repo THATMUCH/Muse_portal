@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
-import android.util.Log
 import com.portalmuse.core.AppCommands
 import com.portalmuse.core.ApprovedDevices
 import com.portalmuse.core.AssistantCommands
@@ -27,6 +26,7 @@ import com.portalmuse.core.BluetoothCommands
 import com.portalmuse.core.CameraCommands
 import com.portalmuse.core.CommandSet
 import com.portalmuse.core.ConnectionState
+import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.DeviceCommands
 import com.portalmuse.core.DeviceDescription
 import com.portalmuse.core.DisplayCommands
@@ -48,7 +48,6 @@ import java.util.Date
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
-private const val TAG = "PortalMuse"
 private const val DISPLAY_NAME = "Portal Muse"
 private const val MODEL_ID = "portalmuse-portal-10"
 private const val MODEL_NAME = "Portal 10 inch (DIY client)"
@@ -78,7 +77,7 @@ object MuseSession {
 
     /** `null` if no session is open. [sideChat]: a separate conversation. */
     fun chat(sideChat: String? = null): MuseChat? = current?.takeIf { it.first.isOpen }?.let {
-        MuseChat(it.first, it.second, log = { line -> Log.i(TAG, "conversation: $line") }, sideChat = sideChat)
+        MuseChat(it.first, it.second, log = { line -> Trace.note("conversation: $line") }, sideChat = sideChat)
     }
 }
 
@@ -92,6 +91,8 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
     private var connection: MuseConnection? = null
     private var revoked = false
     private var network: Network? = null
+    /** Last network line, so a capability flutter does not fill the panel. The SSID itself is never read. */
+    private var lastNetwork = ""
 
     /** The avatar can change every day: checked at connection, then every 30 minutes. */
     private val refreshAvatar = object : Runnable {
@@ -106,11 +107,16 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
             // Network change: the old session is dead without knowing it.
             if (network != null && network != available) connection?.drop()
             network = available
+            noteNetwork(connectivity().getNetworkCapabilities(available))
             connection?.wake()
         }
 
+        override fun onCapabilitiesChanged(changed: Network, capabilities: NetworkCapabilities) {
+            if (changed == network) noteNetwork(capabilities)
+        }
+
         override fun onLost(lost: Network) {
-            Log.i(TAG, "network lost")
+            noteNetwork(null)
             network = null
             connection?.drop()
         }
@@ -120,7 +126,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
         val api = try {
             MuseHttp.api(context)
         } catch (e: Exception) {
-            Log.e(TAG, "TLS unavailable: ${e.javaClass.simpleName}")
+            Trace.error("TLS unavailable: ${e.javaClass.simpleName}")
             return publish(tr("TLS unavailable on this device", "TLS indisponible sur cet appareil"))
         }
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
@@ -187,7 +193,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
                     main.removeCallbacks(refreshAvatar)
                     main.post(refreshAvatar)
                 },
-                log = { Log.i(TAG, it) },
+                log = { Trace.note(it) },
             )
             session
         }
@@ -198,7 +204,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
         }
         val created = MuseConnection(
             store, api, sessions, sdkToken = { secrets.sdkToken },
-            onState = ::onState, log = { Log.i(TAG, it) },
+            onState = ::onState, log = { Trace.note(it) },
         )
         connection = created
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
@@ -225,6 +231,8 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
     }
 
     private fun onState(state: ConnectionState) {
+        val line = DiagFormat.session(state)
+        if (state == ConnectionState.Revoked) Trace.error(line) else Trace.info(line)
         if (state != ConnectionState.Connected) ScreenBridge.cancelQuestion()
         val text = when (state) {
             ConnectionState.NotPaired -> if (revoked) tr(
@@ -266,6 +274,26 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
     private fun publish(text: String) {
         MuseStatus.text = text
         main.post { onStatus(text) }
+    }
+
+    private fun connectivity() = context.getSystemService(ConnectivityManager::class.java)
+
+    /** Connected, validated, and the kind of network. Not the SSID: that would name the home. */
+    private fun noteNetwork(capabilities: NetworkCapabilities?) {
+        val connected = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val transport = when {
+            capabilities == null -> "none"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+            else -> "other"
+        }
+        val line = DiagFormat.network(connected, validated, transport)
+        if (line == lastNetwork) return
+        lastNetwork = line
+        if (connected) Trace.info(line) else Trace.error(line)
     }
 
     /** The description of the screen, added to the guide so that Muse fits pages and pictures. */
