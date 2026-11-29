@@ -1,0 +1,14 @@
+# Weekly version updates for Gradle modules and GitHub Actions.
+# Secret scanning, push protection, Dependabot alerts and Dependabot
+# security updates are repository settings. This file does not turn them on.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
