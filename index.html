@@ -5,37 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portal Muse — Turn a Meta Portal into a home for Muse</title>
 <meta name="description" content="Open source project that turns a Meta Portal 10 into a Muse gadget: Hey Muse voice and video calls, a screen your Muse can use, photo frame, lights, recipes and routines.">
-<link rel="icon" href="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/home.png">
+<link rel="icon" href="assets/jolly.jpg">
+<meta name="theme-color" content="#0082FB">
 <style>
-:root{--bg:#0b0f1a;--bg2:#11182b;--card:#16203a;--text:#eef2ff;--muted:#a7b0c8;--accent:#7c9cff;--accent2:#b18cff;--line:#24304f;--radius:18px}
+:root{--bg:#ffffff;--bg2:#faf5e9;--card:#ffffff;--text:#101418;--muted:#5b6572;--accent:#0082FB;--accent2:#0082FB;--line:#e8e2d2;--radius:18px;--pink:#f4a58c;--cream:#f7ecd2}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans JP",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
 a{color:var(--accent)}a:hover{text-decoration:underline}
 .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-header{position:sticky;top:0;background:rgba(11,15,26,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);z-index:10}
+header{position:sticky;top:0;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);z-index:10}
 .nav{display:flex;align-items:center;gap:16px;padding:14px 0;flex-wrap:wrap}
-.logo{font-weight:800;font-size:20px;color:var(--text);text-decoration:none}
-.logo span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo{font-weight:800;font-size:20px;color:var(--text);text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.logo-mascot{width:34px;height:34px;object-fit:cover;border-radius:50%}
+.logo span{color:var(--accent)}
 .navlinks{margin-left:auto;display:flex;gap:18px;flex-wrap:wrap}
 .navlinks a{color:var(--muted);text-decoration:none;font-size:15px}
 .langs{display:flex;gap:6px}
 .langs button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:14px}
-.langs button.active{background:var(--accent);color:#0b0f1a;border-color:var(--accent);font-weight:700}
-.hero{padding:56px 0 36px;text-align:center}
-.badge{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 14px;font-size:13px;margin-bottom:18px}
+.langs button.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+.hero{padding:48px 20px 36px;text-align:center;background:var(--bg2);border:1px solid var(--line);border-radius:24px;margin-top:24px}
+.mascot{width:180px;height:180px;object-fit:cover;border-radius:44px;border:4px solid #fff;box-shadow:0 12px 32px rgba(16,20,24,.14);margin-bottom:18px;background:#fff}
+.badge{display:inline-block;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:4px 14px;font-size:13px;margin-bottom:18px}
 h1{font-size:clamp(32px,6vw,56px);line-height:1.12;margin:0 0 16px}
-h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+h1 .grad{color:var(--accent)}
 .lead{font-size:clamp(17px,2.4vw,21px);color:var(--muted);max-width:760px;margin:0 auto 26px}
 .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:34px}
 .btn{display:inline-block;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:700;border:1px solid var(--line)}
-.btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#0b0f1a;border:none}
+.btn.primary{background:var(--accent);color:#fff;border:none}
 .btn.ghost{background:var(--card);color:var(--text)}
 video{width:100%;max-width:880px;border-radius:var(--radius);border:1px solid var(--line);background:#000}
 section{padding:44px 0}
 h2{font-size:clamp(24px,4vw,34px);margin:0 0 10px}
 .sub{color:var(--muted);max-width:760px;margin:0 0 26px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:0 2px 14px rgba(16,20,24,.05)}
 .card h3{margin:0 0 8px;font-size:18px}
 .card p{margin:0;color:var(--muted);font-size:15px}
 .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
@@ -43,7 +46,7 @@ h2{font-size:clamp(24px,4vw,34px);margin:0 0 10px}
 .shots img{width:100%;display:block;aspect-ratio:16/10;object-fit:cover}
 .shots figcaption{padding:12px 16px;color:var(--muted);font-size:14px}
 .steps{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
-pre{background:#070a12;border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;font-size:14px}
+pre{background:#101418;color:#eef2ff;border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;font-size:14px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace}
 .note{border-left:4px solid var(--accent);background:var(--card);padding:14px 18px;border-radius:0 12px 12px 0;color:var(--muted)}
 footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);font-size:14px}
@@ -52,7 +55,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);f
 </head>
 <body>
 <header><div class="wrap nav">
-<a class="logo" href="#">Portal <span>Muse</span></a>
+<a class="logo" href="#"><img class="logo-mascot" src="assets/jolly.jpg" alt="Jolly, the Muse mascot">Portal <span>Muse</span></a>
 <nav class="navlinks">
 <a href="#features" data-i18n="nav_features">Features</a>
 <a href="#video" data-i18n="nav_video">Video</a>
@@ -69,13 +72,14 @@ footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);f
 
 <main class="wrap">
 <div class="hero">
+<img class="mascot" src="assets/jolly.jpg" alt="Jolly, the Muse mascot">
 <div class="badge" data-i18n="badge">Open source · Apache 2.0 · Unofficial project</div>
 <h1 data-i18n-html="hero_title">Give your Meta Portal a second life.<br><span class="grad">Give Muse a home.</span></h1>
 <p class="lead" data-i18n="hero_lead">Portal Muse turns a Meta Portal 10" into a Muse gadget and a quiet home screen: hands-free voice and video calls with “Hey Muse”, and a screen your Muse can actually use, right in your living room.</p>
 <div class="cta">
-<a class="btn primary" href="https://github.com/ThatMuch/Muse_portal" data-i18n="cta_github">View on GitHub</a>
+<a class="btn primary" href="https://github.com/THATMUCH/Muse_portal" data-i18n="cta_github">View on GitHub</a>
 <a class="btn ghost" href="#start" data-i18n="cta_start">Get started</a>
-<a class="btn ghost" href="https://github.com/ThatMuch/Muse_portal/releases" data-i18n="cta_releases">Releases</a>
+<a class="btn ghost" href="https://github.com/THATMUCH/Muse_portal/releases" data-i18n="cta_releases">Releases</a>
 </div>
 </div>
 
@@ -105,12 +109,12 @@ footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);f
 <h2 data-i18n="shots_title">Screenshots</h2>
 <p class="sub" data-i18n="shots_sub">Taken on a Portal 10" (1280 × 800) with demonstration data. On your device, you see your own Muse.</p>
 <div class="shots">
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/home.png" alt="Home screen"><figcaption data-i18n="s1">Home: clock, weather, light buttons, counted days, call button</figcaption></figure>
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/call-tiles.png" alt="Call with tiles"><figcaption data-i18n="s2">In a call, answers shown as tiles beside Muse</figcaption></figure>
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/recipe.png" alt="Recipe"><figcaption data-i18n="s3">A recipe, step by step, with a timer</figcaption></figure>
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/lights.png" alt="Philips Hue lights"><figcaption data-i18n="s4">Philips Hue: rooms, mood, brightness, on / off</figcaption></figure>
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/cards.png" alt="Cards from Muse"><figcaption data-i18n="s5">Cards from your Muse: appointments, parcels, lists</figcaption></figure>
-<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/agenda.png" alt="Agenda"><figcaption data-i18n="s6">A day's schedule, as a simple list</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/home.png" alt="Home screen"><figcaption data-i18n="s1">Home: clock, weather, light buttons, counted days, call button</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/call-tiles.png" alt="Call with tiles"><figcaption data-i18n="s2">In a call, answers shown as tiles beside Muse</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/recipe.png" alt="Recipe"><figcaption data-i18n="s3">A recipe, step by step, with a timer</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/lights.png" alt="Philips Hue lights"><figcaption data-i18n="s4">Philips Hue: rooms, mood, brightness, on / off</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/cards.png" alt="Cards from Muse"><figcaption data-i18n="s5">Cards from your Muse: appointments, parcels, lists</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/THATMUCH/Muse_portal/main/docs/screenshots/agenda.png" alt="Agenda"><figcaption data-i18n="s6">A day's schedule, as a simple list</figcaption></figure>
 </div>
 </section>
 
@@ -132,8 +136,8 @@ adb shell monkey -p com.portalmuse.gadget -c android.intent.category.LAUNCHER 1<
 <h2 data-i18n="contrib_title">Contribute</h2>
 <p class="sub" data-i18n="contrib_sub">This is a community, unofficial project. More languages are a great first contribution: the app is in French on a French device and in English everywhere else, and this site is already in English, French and Japanese.</p>
 <div class="cta" style="justify-content:flex-start">
-<a class="btn primary" href="https://github.com/ThatMuch/Muse_portal" data-i18n="cta_github2">Star & fork on GitHub</a>
-<a class="btn ghost" href="https://github.com/ThatMuch/Muse_portal/issues" data-i18n="cta_issues">Issues</a>
+<a class="btn primary" href="https://github.com/THATMUCH/Muse_portal" data-i18n="cta_github2">Star & fork on GitHub</a>
+<a class="btn ghost" href="https://github.com/THATMUCH/Muse_portal/issues" data-i18n="cta_issues">Issues</a>
 <a class="btn ghost" href="https://gadgets.muse.ai">Muse Gadgets</a>
 </div>
 </section>
@@ -141,7 +145,7 @@ adb shell monkey -p com.portalmuse.gadget -c android.intent.category.LAUNCHER 1<
 
 <footer><div class="wrap">
 <p data-i18n="foot_disc">Unofficial project. Not made, endorsed or supported by Meta. It is a Kotlin port of parts of the muse-gadget-sdk and can break whenever the service changes. Use it at your own risk, with your own Muse account and SDK token.</p>
-<p>Portal Muse · <a href="https://github.com/ThatMuch/Muse_portal">github.com/ThatMuch/Muse_portal</a> · <span data-i18n="foot_lic">Licence Apache 2.0</span> · “Meta”, “Portal” and “Muse” are trademarks of their owners.</p>
+<p>Portal Muse · <a href="https://github.com/THATMUCH/Muse_portal">github.com/THATMUCH/Muse_portal</a> · <span data-i18n="foot_lic">Licence Apache 2.0</span> · “Meta”, “Portal” and “Muse” are trademarks of their owners.</p>
 </div></footer>
 
 <script>
@@ -196,17 +200,21 @@ cta_github2:"GitHubでスター＆フォーク",cta_issues:"Issue",
 foot_disc:"非公式プロジェクトです。Metaが制作、承認、支援するものではありません。muse-gadget-sdkの一部のKotlin移植であり、サービスの変更で動作しなくなる場合があります。ご自身のMuseアカウントとSDKトークンを用い、自己責任でご利用ください。",
 foot_lic:"Apache 2.0ライセンス"
 }};
+const EN_TEXT={},EN_HTML={};
+document.querySelectorAll("[data-i18n]").forEach(el=>{EN_TEXT[el.getAttribute("data-i18n")]=el.textContent;});
+document.querySelectorAll("[data-i18n-html]").forEach(el=>{EN_HTML[el.getAttribute("data-i18n-html")]=el.innerHTML;});
 function setLang(l){
+ if(!["en","fr","ja"].includes(l)) l="en";
  document.documentElement.lang=l;
- document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.getAttribute("data-i18n"); if(I18N[l]&&I18N[l][k]) el.textContent=I18N[l][k]; else if(l==="en") location.hash=l;});
- document.querySelectorAll("[data-i18n-html]").forEach(el=>{const k=el.getAttribute("data-i18n-html"); if(I18N[l]&&I18N[l][k]) el.innerHTML=I18N[l][k];});
+ document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.getAttribute("data-i18n"); el.textContent=(l==="en"?EN_TEXT[k]:(I18N[l]&&I18N[l][k])||EN_TEXT[k]);});
+ document.querySelectorAll("[data-i18n-html]").forEach(el=>{const k=el.getAttribute("data-i18n-html"); el.innerHTML=(l==="en"?EN_HTML[k]:(I18N[l]&&I18N[l][k])||EN_HTML[k]);});
  document.querySelectorAll(".langs button").forEach(b=>b.classList.toggle("active",b.dataset.lang===l));
  try{localStorage.setItem("pm-lang",l)}catch(e){}
- if(l!=="en"&&I18N[l]){document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.getAttribute("data-i18n"); if(I18N[l][k]) el.textContent=I18N[l][k];});}
+ try{history.replaceState(null,"","#"+l)}catch(e){}
 }
 document.querySelectorAll(".langs button").forEach(b=>b.addEventListener("click",()=>setLang(b.dataset.lang)));
 const saved=(location.hash||"").replace("#","")||(()=>{try{return localStorage.getItem("pm-lang")}catch(e){return null}})()||(navigator.language||"en").slice(0,2);
-if(["fr","ja"].includes(saved)) setLang(saved);
+if(["en","fr","ja"].includes(saved)) setLang(saved);
 </script>
 </body>
 </html>
