@@ -11,12 +11,10 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import com.portalmuse.core.Upsampler
 import com.portalmuse.core.VideoAudio
+import com.portalmuse.core.WakeVideoPreRoll
 
 private const val RATE = 48_000
 private const val FRAME_BYTES = 960 * 2 // 20 ms
-/** After "Hey Muse", the buffered sound is caught up three times faster, as in the Linux client. */
-private const val WAKE_GAP_MS = 13L
-private const val HALF_GAP_MS = 6L
 /** Capture works as for the voice call, then goes to 48 kHz, like the Linux client. */
 private const val CAPTURE_RATE = 24_000
 private const val CAPTURE_BYTES = FRAME_BYTES / 2
@@ -42,9 +40,10 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
     private val opus: OpusCodec
     @Volatile private var capturing = true
     private var previous = 0
+    private val halfGapMillis = WakeVideoPreRoll.halfGapMillis()
+    private var videoAligned = false
 
     init {
-        wakeMic?.pace(WAKE_GAP_MS)
         recorder = if (wakeMic == null) openRecorder() else null
         val minimumOut = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         track = AudioTrack.Builder()
@@ -94,8 +93,12 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
     private fun fromWake(): ByteArray? {
         half?.let {
             half = null
-            Thread.sleep(HALF_GAP_MS)
+            Thread.sleep(halfGapMillis)
             return it
+        }
+        if (!videoAligned) {
+            videoAligned = true
+            wakeMic?.align(WakeVideoPreRoll.MODE)
         }
         val frame = wakeMic?.read() ?: return null
         half = frame.copyOfRange(CAPTURE_BYTES, frame.size)

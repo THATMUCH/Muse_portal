@@ -60,6 +60,25 @@ class PreRollTest {
         roll.join(1_000)
     }
 
+    @Test fun retainDropsRejectedChunksAndTheRestIsReadyAtOnce() {
+        var tick = 0L
+        val source = Source()
+        val roll = PreRoll(source::next, capacity = 30, minGapMillis = 40, clock = { tick += 40; tick })
+        for (value in 1..20) source.say(value)
+        source.awaitDrained()
+        // Stamps are 40, 80, … 800. The live tail starts at 500; the beep window covers the first stamps.
+        roll.retain { at -> WakeVideoPreRoll.keeps(at, connectedAtMillis = 800, beepAtMillis = 40) }
+        roll.minGapMillis = WakeVideoPreRoll.paceMillis(WakePreRollMode.LIVE)
+        val start = System.nanoTime()
+        assertEquals(listOf(13, 14, 15, 16, 17, 18, 19, 20), roll.values(8))
+        val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue("kept chunks waited ${elapsed}ms", elapsed < 80)
+        source.end()
+        assertNull(roll.read())
+        roll.stop()
+        roll.join(1_000)
+    }
+
     @Test fun doublingTheRateInterpolatesAcrossFrames() {
         fun pcm(vararg samples: Int) = ByteArray(samples.size * 2) { (samples[it / 2] shr (8 * (it % 2))).toByte() }
         assertArrayEquals(pcm(50, 100, 200, 300), Upsampler.to48k(pcm(100, 300), 0))

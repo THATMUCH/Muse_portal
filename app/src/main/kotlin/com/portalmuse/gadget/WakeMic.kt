@@ -1,8 +1,11 @@
 package com.portalmuse.gadget
 
 import android.media.AudioRecord
+import android.util.Log
 import com.portalmuse.core.PreRoll
 import com.portalmuse.core.Upsampler
+import com.portalmuse.core.WakePreRollMode
+import com.portalmuse.core.WakeVideoPreRoll
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 40 ms at 16 kHz, that is one call chunk once converted to 24 kHz. */
@@ -22,7 +25,30 @@ class WakeMic(
 ) : AutoCloseable {
     private val closed = AtomicBoolean()
     private var used = 0
+    @Volatile private var beepAtMillis = 0L
     private val preRoll = PreRoll(::capture, KEPT_FRAMES)
+
+    /** The wake beep is about to play. Chunks from this moment for [WakeVideoPreRoll.BEEP_MILLIS] are not sent. */
+    fun noteBeep() {
+        beepAtMillis = System.currentTimeMillis()
+    }
+
+    /**
+     * When the media path connects. [WakePreRollMode.LIVE] drops the backlog except the short tail, and never
+     * the beep. [WakePreRollMode.CATCH_UP] leaves the queue as it is.
+     */
+    fun align(mode: WakePreRollMode) {
+        var total = 0
+        var kept = 0
+        val connectedAt = System.currentTimeMillis()
+        preRoll.retain { capturedAt ->
+            total++
+            WakeVideoPreRoll.keeps(capturedAt, connectedAt, beepAtMillis, mode).also { if (it) kept++ }
+        }
+        Log.i("PortalMuse", "wake pre-roll: ${mode.name}, kept $kept of $total")
+        // Live adds no gap of its own. A 40 ms wait on top of the microphone would fall behind over a long call.
+        pace(WakeVideoPreRoll.paceMillis(mode))
+    }
 
     private fun capture(): ByteArray? {
         val frame = ByteArray(INPUT_BYTES)

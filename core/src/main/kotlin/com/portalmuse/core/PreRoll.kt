@@ -5,9 +5,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * The microphone captured without waiting for the call: what is said while connecting is kept in memory, then
- * handed out in order as soon as the call asks, a little faster than real time. Beyond [capacity] chunks, the
- * oldest are forgotten.
+ * The microphone captured without waiting for the call. Beyond [capacity] chunks, the oldest are forgotten.
+ * [retain] drops what a wake-opened video call must not send. The rest is handed out at [minGapMillis].
  *
  * [capture] is blocking and returns `null` when the source stops.
  */
@@ -16,8 +15,12 @@ class PreRoll(
     capacity: Int,
     /** The minimum gap between two chunks handed out: bounds the catch up rate. */
     @Volatile var minGapMillis: Long = 10,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    private val frames = LinkedBlockingDeque<ByteArray>(capacity)
+    private class Held(val atMillis: Long, val pcm: ByteArray)
+
+    private val frames = LinkedBlockingDeque<Held>(capacity)
+    private val gate = Any()
     @Volatile private var stopped = false
     @Volatile private var finished = false
     private var releasedAt = 0L
@@ -26,7 +29,10 @@ class PreRoll(
         try {
             while (!stopped) {
                 val frame = capture() ?: break
-                while (!frames.offerLast(frame)) frames.pollFirst()
+                val held = Held(clock(), frame)
+                synchronized(gate) {
+                    while (!frames.offerLast(held)) frames.pollFirst()
+                }
             }
         } catch (e: RuntimeException) {
             // The source was closed under our feet: capture is over.
@@ -45,17 +51,31 @@ class PreRoll(
             val frame = frames.pollFirst(20, TimeUnit.MILLISECONDS)
             if (frame != null) {
                 releasedAt = System.nanoTime()
-                return frame
+                return frame.pcm
             }
             if (over) return null
         }
         return null
     }
 
+    /**
+     * Drops queued chunks the predicate rejects. Called once, when the media path connects, before the first
+     * [read].
+     */
+    fun retain(keep: (capturedAtMillis: Long) -> Boolean) {
+        synchronized(gate) {
+            val queued = mutableListOf<Held>()
+            frames.drainTo(queued)
+            for (held in queued) {
+                if (keep(held.atMillis)) frames.offerLast(held)
+            }
+        }
+    }
+
     /** Forgets the kept sound. Does not wait for the end of capture. */
     fun stop() {
         stopped = true
-        frames.clear()
+        synchronized(gate) { frames.clear() }
     }
 
     /** Call after [stop], before releasing the source. */
