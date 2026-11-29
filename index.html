@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Muse — Turn a Meta Portal into a home for Muse</title>
+<meta name="description" content="Open source project that turns a Meta Portal 10 into a Muse gadget: Hey Muse voice and video calls, a screen your Muse can use, photo frame, lights, recipes and routines.">
+<link rel="icon" href="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/home.png">
+<style>
+:root{--bg:#0b0f1a;--bg2:#11182b;--card:#16203a;--text:#eef2ff;--muted:#a7b0c8;--accent:#7c9cff;--accent2:#b18cff;--line:#24304f;--radius:18px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans JP",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+a{color:var(--accent)}a:hover{text-decoration:underline}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:0;background:rgba(11,15,26,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);z-index:10}
+.nav{display:flex;align-items:center;gap:16px;padding:14px 0;flex-wrap:wrap}
+.logo{font-weight:800;font-size:20px;color:var(--text);text-decoration:none}
+.logo span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.navlinks{margin-left:auto;display:flex;gap:18px;flex-wrap:wrap}
+.navlinks a{color:var(--muted);text-decoration:none;font-size:15px}
+.langs{display:flex;gap:6px}
+.langs button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:14px}
+.langs button.active{background:var(--accent);color:#0b0f1a;border-color:var(--accent);font-weight:700}
+.hero{padding:56px 0 36px;text-align:center}
+.badge{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 14px;font-size:13px;margin-bottom:18px}
+h1{font-size:clamp(32px,6vw,56px);line-height:1.12;margin:0 0 16px}
+h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2.4vw,21px);color:var(--muted);max-width:760px;margin:0 auto 26px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:34px}
+.btn{display:inline-block;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:700;border:1px solid var(--line)}
+.btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#0b0f1a;border:none}
+.btn.ghost{background:var(--card);color:var(--text)}
+video{width:100%;max-width:880px;border-radius:var(--radius);border:1px solid var(--line);background:#000}
+section{padding:44px 0}
+h2{font-size:clamp(24px,4vw,34px);margin:0 0 10px}
+.sub{color:var(--muted);max-width:760px;margin:0 0 26px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card h3{margin:0 0 8px;font-size:18px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.shots img{width:100%;display:block;aspect-ratio:16/10;object-fit:cover}
+.shots figcaption{padding:12px 16px;color:var(--muted);font-size:14px}
+.steps{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+pre{background:#070a12;border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;font-size:14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace}
+.note{border-left:4px solid var(--accent);background:var(--card);padding:14px 18px;border-radius:0 12px 12px 0;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);font-size:14px}
+.small{font-size:14px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div class="wrap nav">
+<a class="logo" href="#">Portal <span>Muse</span></a>
+<nav class="navlinks">
+<a href="#features" data-i18n="nav_features">Features</a>
+<a href="#video" data-i18n="nav_video">Video</a>
+<a href="#screenshots" data-i18n="nav_screens">Screenshots</a>
+<a href="#start" data-i18n="nav_start">Get started</a>
+<a href="#contribute" data-i18n="nav_contrib">Contribute</a>
+</nav>
+<div class="langs" role="group" aria-label="Language">
+<button data-lang="en" class="active">EN</button>
+<button data-lang="fr">FR</button>
+<button data-lang="ja">日本語</button>
+</div>
+</div></header>
+
+<main class="wrap">
+<div class="hero">
+<div class="badge" data-i18n="badge">Open source · Apache 2.0 · Unofficial project</div>
+<h1 data-i18n-html="hero_title">Give your Meta Portal a second life.<br><span class="grad">Give Muse a home.</span></h1>
+<p class="lead" data-i18n="hero_lead">Portal Muse turns a Meta Portal 10" into a Muse gadget and a quiet home screen: hands-free voice and video calls with “Hey Muse”, and a screen your Muse can actually use, right in your living room.</p>
+<div class="cta">
+<a class="btn primary" href="https://github.com/ThatMuch/Muse_portal" data-i18n="cta_github">View on GitHub</a>
+<a class="btn ghost" href="#start" data-i18n="cta_start">Get started</a>
+<a class="btn ghost" href="https://github.com/ThatMuch/Muse_portal/releases" data-i18n="cta_releases">Releases</a>
+</div>
+</div>
+
+<section id="video">
+<h2 data-i18n="video_title">Watch it in action</h2>
+<p class="sub" data-i18n="video_sub">The presentation video, filmed on a real Portal 10": a home screen that is actually yours, “Hey Muse” hands-free calls, answers as tiles, lights, recipes step by step, and tap-to-approve prompts.</p>
+<video controls preload="metadata" poster="assets/poster.jpg">
+<source src="assets/portal_muse_presentation_en.mp4" type="video/mp4">
+</video>
+<p class="small" data-i18n="video_note">Video in English, 1 min 27. Got an old Portal collecting dust? This is what it can become.</p>
+</section>
+
+<section id="features">
+<h2 data-i18n="feat_title">What it does</h2>
+<p class="sub" data-i18n="feat_sub">A Kotlin port of parts of Meta's muse-gadget-sdk, built and tested on a real device. No bootloader unlock, no system app removed.</p>
+<div class="grid">
+<div class="card"><h3 data-i18n="f1t">🗣️ “Hey Muse” calls</h3><p data-i18n="f1">Voice and video calls, hands free. The wake word runs on the device, audio leaves it only after it is heard, and no picture from the Portal camera is ever sent.</p></div>
+<div class="card"><h3 data-i18n="f2t">🖥️ A screen Muse can use</h3><p data-i18n="f2">Pictures and pages, notification banners, approve / reject questions, large tiles during calls, recipes step by step, timers, a feed of suggestions and small touch apps.</p></div>
+<div class="card"><h3 data-i18n="f3t">🏠 A quiet home screen</h3><p data-i18n="f3">Clock, date, weather, your Muse's avatar, quick actions, counted dates and birthdays, an idle photo frame with your own pictures, and automatic night mode.</p></div>
+<div class="card"><h3 data-i18n="f4t">💡 Lights & routines</h3><p data-i18n="f4">Philips Hue rooms on screen and by voice. “Good morning”, “good night” and “I'm leaving” routines set lights, radio and screen at once.</p></div>
+<div class="card"><h3 data-i18n="f5t">🔔 Proactive, but calm</h3><p data-i18n="f5">A few times a day, the Portal asks your Muse what deserves the screen. Cards appear on the home screen. It can be turned off.</p></div>
+<div class="card"><h3 data-i18n="f6t">🔒 Privacy by design</h3><p data-i18n="f6">Tokens stay on the device, encrypted. No shell, file or microphone control is exposed. Sensitive approvals stay on your phone, where they belong.</p></div>
+</div>
+</section>
+
+<section id="screenshots">
+<h2 data-i18n="shots_title">Screenshots</h2>
+<p class="sub" data-i18n="shots_sub">Taken on a Portal 10" (1280 × 800) with demonstration data. On your device, you see your own Muse.</p>
+<div class="shots">
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/home.png" alt="Home screen"><figcaption data-i18n="s1">Home: clock, weather, light buttons, counted days, call button</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/call-tiles.png" alt="Call with tiles"><figcaption data-i18n="s2">In a call, answers shown as tiles beside Muse</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/recipe.png" alt="Recipe"><figcaption data-i18n="s3">A recipe, step by step, with a timer</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/lights.png" alt="Philips Hue lights"><figcaption data-i18n="s4">Philips Hue: rooms, mood, brightness, on / off</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/cards.png" alt="Cards from Muse"><figcaption data-i18n="s5">Cards from your Muse: appointments, parcels, lists</figcaption></figure>
+<figure><img loading="lazy" src="https://raw.githubusercontent.com/ThatMuch/Muse_portal/main/docs/screenshots/agenda.png" alt="Agenda"><figcaption data-i18n="s6">A day's schedule, as a simple list</figcaption></figure>
+</div>
+</section>
+
+<section id="start">
+<h2 data-i18n="start_title">Get started</h2>
+<p class="sub" data-i18n="start_sub">You need a Meta Portal 10" on Android 10 with ADB enabled, a computer with Android Studio (JDK 17+, SDK 35, NDK 28.2, CMake 3.22.1), and a Muse account with an SDK token from gadgets.muse.ai.</p>
+<div class="steps">
+<p><strong data-i18n="start_steps">Build and install</strong></p>
+<pre><code>./tools/prepare-wakeword.sh
+./gradlew :core:test :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell monkey -p com.portalmuse.gadget -c android.intent.category.LAUNCHER 1</code></pre>
+<p class="small" data-i18n="start_first">First run: hold the bottom-left corner for 2 seconds to open the maintenance menu, enter your Muse SDK token, open Bluetooth pairing, then pair from the Muse phone app (Settings → Devices, developer mode).</p>
+</div>
+<p class="note" data-i18n="start_note">Your own wake phrase: “Hey Muse” is one fixed model. With Vosk, also on-device, you can wake the Portal with a phrase of your own, in French today, other languages welcome.</p>
+</section>
+
+<section id="contribute">
+<h2 data-i18n="contrib_title">Contribute</h2>
+<p class="sub" data-i18n="contrib_sub">This is a community, unofficial project. More languages are a great first contribution: the app is in French on a French device and in English everywhere else, and this site is already in English, French and Japanese.</p>
+<div class="cta" style="justify-content:flex-start">
+<a class="btn primary" href="https://github.com/ThatMuch/Muse_portal" data-i18n="cta_github2">Star & fork on GitHub</a>
+<a class="btn ghost" href="https://github.com/ThatMuch/Muse_portal/issues" data-i18n="cta_issues">Issues</a>
+<a class="btn ghost" href="https://gadgets.muse.ai">Muse Gadgets</a>
+</div>
+</section>
+</main>
+
+<footer><div class="wrap">
+<p data-i18n="foot_disc">Unofficial project. Not made, endorsed or supported by Meta. It is a Kotlin port of parts of the muse-gadget-sdk and can break whenever the service changes. Use it at your own risk, with your own Muse account and SDK token.</p>
+<p>Portal Muse · <a href="https://github.com/ThatMuch/Muse_portal">github.com/ThatMuch/Muse_portal</a> · <span data-i18n="foot_lic">Licence Apache 2.0</span> · “Meta”, “Portal” and “Muse” are trademarks of their owners.</p>
+</div></footer>
+
+<script>
+const I18N={
+fr:{
+nav_features:"Fonctions",nav_video:"Vidéo",nav_screens:"Captures",nav_start:"Démarrer",nav_contrib:"Contribuer",
+badge:"Open source · Apache 2.0 · Projet non officiel",
+hero_title:'Offrez une seconde vie à votre Meta Portal.<br><span class="grad">Offrez une maison à Muse.</span>',
+hero_lead:"Portal Muse transforme un Meta Portal 10\" en gadget Muse et en écran d'accueil apaisé : appels voix et vidéo mains libres avec « Hey Muse », et un écran que votre Muse peut vraiment utiliser, dans votre salon.",
+cta_github:"Voir sur GitHub",cta_start:"Démarrer",cta_releases:"Versions",
+video_title:"Le voir en action",video_sub:"La vidéo de présentation, filmée sur un vrai Portal 10\" : un écran d'accueil vraiment à vous, des appels mains libres « Hey Muse », des réponses en tuiles, les lumières, les recettes pas à pas et les demandes d'approbation d'un toucher.",
+video_note:"Vidéo en anglais, 1 min 27. Un vieux Portal qui prend la poussière ? Voici ce qu'il peut devenir.",
+feat_title:"Ce que ça fait",feat_sub:"Un portage Kotlin d'une partie du muse-gadget-sdk de Meta, construit et testé sur un appareil réel. Aucun déverrouillage du bootloader, aucune application système supprimée.",
+f1t:"🗣️ Appels « Hey Muse »",f1:"Appels voix et vidéo, mains libres. Le mot de réveil tourne sur l'appareil, l'audio ne le quitte qu'après détection, et aucune image de la caméra du Portal n'est jamais envoyée.",
+f2t:"🖥️ Un écran pour Muse",f2:"Images et pages, bandeaux de notification, questions Approuver / Refuser, grandes tuiles pendant les appels, recettes pas à pas, minuteurs, fil de suggestions et petites applis tactiles.",
+f3t:"🏠 Un écran d'accueil apaisé",f3:"Heure, date, météo, l'avatar animé de votre Muse, actions rapides, dates et anniversaires comptés, cadre photo en veille avec vos propres photos, mode nuit automatique.",
+f4t:"💡 Lumières et routines",f4:"Les pièces Philips Hue à l'écran et à la voix. Les routines « bonjour la maison », « bonne nuit » et « je pars » règlent lumières, radio et écran d'un coup.",
+f5t:"🔔 Proactif, mais calme",f5:"Quelques fois par jour, le Portal demande à votre Muse ce qui mérite l'écran. Des cartes apparaissent sur l'accueil. Désactivable.",
+f6t:"🔒 Vie privée par conception",f6:"Les jetons restent sur l'appareil, chiffrés. Aucun accès shell, fichier ou micro exposé. Les approbations sensibles restent sur votre téléphone.",
+shots_title:"Captures d'écran",shots_sub:"Prises sur un Portal 10\" (1280 × 800) avec des données de démonstration. Chez vous, vous voyez votre propre Muse.",
+s1:"Accueil : heure, météo, boutons lumières, jours comptés, bouton d'appel",s2:"En appel, les réponses en tuiles à côté de Muse",s3:"Une recette, pas à pas, avec minuteur",s4:"Philips Hue : pièces, ambiance, luminosité, marche / arrêt",s5:"Des cartes de votre Muse : rendez-vous, colis, listes",s6:"L'agenda du jour, en liste simple",
+start_title:"Démarrer",start_sub:"Il vous faut un Meta Portal 10\" sous Android 10 avec ADB activé, un ordinateur avec Android Studio (JDK 17+, SDK 35, NDK 28.2, CMake 3.22.1), et un compte Muse avec un jeton SDK depuis gadgets.muse.ai.",
+start_steps:"Compiler et installer",start_first:"Premier lancement : maintenez le coin bas-gauche 2 secondes pour ouvrir le menu de maintenance, saisissez votre jeton SDK Muse, ouvrez l'appairage Bluetooth, puis appairez depuis l'app Muse (Réglages → Appareils, mode développeur).",
+start_note:"Votre propre phrase de réveil : « Hey Muse » est un modèle fixe. Avec Vosk, aussi sur l'appareil, vous pouvez réveiller le Portal avec la phrase de votre choix, en français aujourd'hui, autres langues bienvenues.",
+contrib_title:"Contribuer",contrib_sub:"C'est un projet communautaire et non officiel. Ajouter des langues est une excellente première contribution : l'app est en français sur un appareil français et en anglais partout ailleurs, et ce site existe déjà en anglais, français et japonais.",
+cta_github2:"Étoile & fork sur GitHub",cta_issues:"Issues",
+foot_disc:"Projet non officiel. Ni réalisé, ni approuvé, ni soutenu par Meta. C'est un portage Kotlin d'une partie du muse-gadget-sdk, qui peut cesser de fonctionner à tout changement du service. À utiliser à vos risques, avec votre propre compte Muse et votre jeton SDK.",
+foot_lic:"Licence Apache 2.0"
+},
+ja:{
+nav_features:"機能",nav_video:"動画",nav_screens:"スクリーンショット",nav_start:"はじめる",nav_contrib:"貢献する",
+badge:"オープンソース · Apache 2.0 · 非公式プロジェクト",
+hero_title:'Meta Portalに第二の人生を。<br><span class="grad">Museに、我が家を。</span>',
+hero_lead:"Portal Museは、Meta Portal 10インチをMuseガジェットと静かなホーム画面に変えます。「Hey Muse」のハンズフリー音声・ビデオ通話、そしてMuseが実際に使える画面が、あなたのリビングに。",
+cta_github:"GitHubで見る",cta_start:"はじめる",cta_releases:"リリース",
+video_title:"実際の動きを見る",video_sub:"実機のPortal 10インチで撮影した紹介動画です。本当に自分のものになるホーム画面、「Hey Muse」のハンズフリー通話、タイルで表示される回答、照明、ステップごとのレシピ、タップで承認する確認画面。",
+video_note:"動画は英語、1分27秒。眠っているPortalはありませんか？こう生まれ変わります。",
+feat_title:"できること",feat_sub:"Metaのmuse-gadget-sdkの一部をKotlinに移植し、実機でビルドとテストを行いました。ブートローダーの解除やシステムアプリの削除は行いません。",
+f1t:"🗣️ 「Hey Muse」通話",f1:"ハンズフリーの音声・ビデオ通話。ウェイクワードは端末上で動作し、検出されるまで音声が外に出ることはありません。Portalのカメラ画像が送信されることも決してありません。",
+f2t:"🖥️ Museが使える画面",f2:"画像とページ、通知バナー、承認／却下の確認、通話中の大きなタイル、ステップごとのレシピ、タイマー、おすすめフィード、小さなタッチアプリ。",
+f3t:"🏠 静かなホーム画面",f3:"時計、日付、天気、あなたのMuseのアニメーションアバター、クイックアクション、記念日までのカウント、自分の写真による待機フォトフレーム、自動ナイトモード。",
+f4t:"💡 照明とルーティン",f4:"Philips Hueの部屋を画面と声で操作。「おはよう」「おやすみ」「出かける」のルーティンで、照明・ラジオ・画面をまとめて設定できます。",
+f5t:"🔔 穏やかな先回り",f5:"1日に数回、PortalがMuseに「画面に出す価値があるもの」を尋ねます。カードがホーム画面に表示されます。オフにもできます。",
+f6t:"🔒 設計からのプライバシー",f6:"トークンは暗号化され端末内にとどまります。シェル、ファイル、マイクへのアクセスは公開されません。重要な承認は、あるべき場所であるスマートフォンに残ります。",
+shots_title:"スクリーンショット",shots_sub:"Portal 10インチ（1280 × 800）で、デモデータを使って撮影。あなたの端末では、あなた自身のMuseが表示されます。",
+s1:"ホーム：時計、天気、照明ボタン、日数カウント、通話ボタン",s2:"通話中、Museの横にタイルで表示される回答",s3:"タイマー付き、ステップごとのレシピ",s4:"Philips Hue：部屋、ムード、明るさ、オン／オフ",s5:"あなたのMuseからのカード：予定、荷物、リスト",s6:"1日の予定をシンプルなリストで",
+start_title:"はじめる",start_sub:"必要なもの：Android 10でADBを有効にしたMeta Portal 10インチ、Android Studio（JDK 17以降、SDK 35、NDK 28.2、CMake 3.22.1）を入れたコンピュータ、そしてgadgets.muse.aiで取得するSDKトークン付きのMuseアカウント。",
+start_steps:"ビルドとインストール",start_first:"初回起動：左下隅を2秒長押ししてメンテナンスメニューを開き、Muse SDKトークンを入力し、Bluetoothペアリングを開いてから、Museスマホアプリ（設定 → デバイス、開発者モード）でペアリングします。",
+start_note:"自分だけのウェイクフレーズ：「Hey Muse」は固定モデルです。端末上で動くVoskを使えば、好きなフレーズでPortalを起こせます。現在はフランス語で検証済み、他の言語も歓迎です。",
+contrib_title:"貢献する",contrib_sub:"これはコミュニティによる非公式プロジェクトです。言語の追加は最初の貢献に最適です。アプリはフランス語端末ではフランス語、それ以外では英語で表示され、このサイトはすでに英語・フランス語・日本語に対応しています。",
+cta_github2:"GitHubでスター＆フォーク",cta_issues:"Issue",
+foot_disc:"非公式プロジェクトです。Metaが制作、承認、支援するものではありません。muse-gadget-sdkの一部のKotlin移植であり、サービスの変更で動作しなくなる場合があります。ご自身のMuseアカウントとSDKトークンを用い、自己責任でご利用ください。",
+foot_lic:"Apache 2.0ライセンス"
+}};
+function setLang(l){
+ document.documentElement.lang=l;
+ document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.getAttribute("data-i18n"); if(I18N[l]&&I18N[l][k]) el.textContent=I18N[l][k]; else if(l==="en") location.hash=l;});
+ document.querySelectorAll("[data-i18n-html]").forEach(el=>{const k=el.getAttribute("data-i18n-html"); if(I18N[l]&&I18N[l][k]) el.innerHTML=I18N[l][k];});
+ document.querySelectorAll(".langs button").forEach(b=>b.classList.toggle("active",b.dataset.lang===l));
+ try{localStorage.setItem("pm-lang",l)}catch(e){}
+ if(l!=="en"&&I18N[l]){document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.getAttribute("data-i18n"); if(I18N[l][k]) el.textContent=I18N[l][k];});}
+}
+document.querySelectorAll(".langs button").forEach(b=>b.addEventListener("click",()=>setLang(b.dataset.lang)));
+const saved=(location.hash||"").replace("#","")||(()=>{try{return localStorage.getItem("pm-lang")}catch(e){return null}})()||(navigator.language||"en").slice(0,2);
+if(["fr","ja"].includes(saved)) setLang(saved);
+</script>
+</body>
+</html>
