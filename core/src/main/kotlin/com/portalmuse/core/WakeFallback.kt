@@ -16,19 +16,3 @@ fun openVoiceNoteAfterWake(
     if (end == CallEnd.NOTHING_ASKED) return true
     return failure == CallFailure.CONNECTION || failure == CallFailure.NOT_READY
 }
-
-/**
- * The live call kept the words said while connecting, and Muse still set that turn aside.
- * Send those words as a voice note instead of asking the person to say them again.
- * A voice call has no captured backlog, so [hadSpeechWhileConnecting] stays false.
- */
-fun sendCapturedUtterance(
-    wakeCall: Boolean,
-    enabled: Boolean,
-    hadSpeechWhileConnecting: Boolean,
-    suppressed: Boolean,
-    end: CallEnd?,
-): Boolean {
-    if (!wakeCall || !enabled || !hadSpeechWhileConnecting || !suppressed) return false
-    return end == CallEnd.NOTHING_ASKED
-}

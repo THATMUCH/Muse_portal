@@ -75,6 +75,11 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
         show()
     }
 
+    /** Something else takes over from the error: a panel that opened on its own gets out of its way. */
+    fun dismissUnlessPinned() {
+        if (!pinned) panel.visibility = View.GONE
+    }
+
     fun stop() {
         Trace.unlisten(listener)
     }

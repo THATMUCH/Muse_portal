@@ -20,8 +20,9 @@ import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
+import com.portalmuse.core.WakePreRollMode
+import com.portalmuse.core.WakeVideoPreRoll
 import com.portalmuse.core.openVoiceNoteAfterWake
-import com.portalmuse.core.sendCapturedUtterance
 
 private const val MICROPHONE_REQUEST = 8
 /** Time to read why the call ended, before going back to the home screen. */
@@ -30,7 +31,6 @@ private const val AFTER_FAILURE_MS = 12_000L
 private const val SHOWN_LINES = 12
 private const val CAPTIONS_TOP_DP = 150
 private const val LOST_SHOWN_MS = 2_500L
-private const val LOST_SOUND_EVERY_MS = 10_000L
 private const val SOUND_HUSH_MS = 350L
 /** Below this, too little room is left for the captions. */
 private const val CAPTIONS_LAST_DP = 560
@@ -43,8 +43,6 @@ class CallPanel(
     private val onHangUp: () -> Unit,
     /** A wake call heard nothing or could not connect: the voice note takes over. */
     private val onWakeFailed: () -> Unit = {},
-    /** Words already captured while connecting, sent as a voice note after Muse set them aside. */
-    private val onCaptured: (ByteArray) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -106,7 +104,6 @@ class CallPanel(
     }
     private val videoCue = CueView(activity)
     private val voiceCue = CueView(activity)
-    private var lostSoundAt = 0L
     /** The device has carried out what was asked: nothing that follows means it was not understood. */
     private var doneHere = false
     private val backToListening = Runnable { cue(CueView.State.LISTENING) }
@@ -227,12 +224,10 @@ class CallPanel(
             video = screen.takeIf { video },
             onEvent = { event -> main.post { if (call === started) received(event) } },
             onEnd = { outcome ->
-                val spoken = started.capturedUtterance
-                val suppressed = started.inputSuppressed
                 main.post {
                     if (call === started) {
                         call = null
-                        ended(outcome, spoken, suppressed)
+                        ended(outcome)
                     } else if (releasing === started) {
                         releasing = null
                         onVisibility()
@@ -320,7 +315,10 @@ class CallPanel(
         if (state == CueView.State.LOST) main.postDelayed(backToListening, LOST_SHOWN_MS)
     }
 
-    /** What the drawing and the sounds say about each step of a call. */
+    /**
+     * What the drawing says about each step of a call. No sound once it is going: each one muted the microphone
+     * just as the person started to talk, and Muse set the cut sentence aside.
+     */
     private fun follow(event: CallEvent) {
         when (event) {
             CallEvent.Connected -> {
@@ -328,38 +326,28 @@ class CallPanel(
                 if (videoCall) announceTurn()
             }
             is CallEvent.Heard -> cue(if (event.final) CueView.State.THINKING else CueView.State.HEARING)
-            is CallEvent.Speaking -> {
-                cue(if (event.speaking) CueView.State.SPEAKING else CueView.State.LISTENING)
-                if (!event.speaking) sound(Chime::yourTurn)
-            }
-            is CallEvent.Ignored -> {
-                cue(CueView.State.LOST)
-                // Not again and again: a noisy room is often not understood.
-                val now = SystemClock.elapsedRealtime()
-                if (now - lostSoundAt >= LOST_SOUND_EVERY_MS) {
-                    lostSoundAt = now
-                    sound(Chime::lost)
-                }
-            }
+            is CallEvent.Speaking -> cue(if (event.speaking) CueView.State.SPEAKING else CueView.State.LISTENING)
+            is CallEvent.Ignored -> cue(CueView.State.LOST)
             else -> Unit
         }
     }
 
     /**
-     * "Your turn" as a sound, not only the words on screen. A wake call must not hush the microphone:
-     * hush would replace the backlog, which is the question, with silence. The cue itself is marked and
-     * not sent. A call opened by tapping has no backlog, so the microphone is hushed as for the other cues.
+     * "Your turn" as a sound, not only the words on screen. A call opened by tapping hushes the microphone while
+     * it plays. After a wake, the beep already gave the turn and the person may be talking: no sound, except
+     * in the comparison modes that mark the cue so that it is not sent (hushing would replace the backlog, which is
+     * the question, with silence).
      */
     private fun announceTurn() {
         if (!settings.callSounds) return
-        if (wakeCall) call?.noteTurnCue() else call?.hush(SOUND_HUSH_MS)
+        if (wakeCall) {
+            val mode = WakeVideoPreRoll.MODE
+            if (mode != WakePreRollMode.GRADUAL && mode != WakePreRollMode.LIVE) return
+            call?.noteTurnCue()
+        } else {
+            call?.hush(SOUND_HUSH_MS)
+        }
         Chime.yourTurn()
-    }
-
-    private fun sound(play: () -> Unit) {
-        if (!videoCall || !settings.callSounds) return
-        call?.hush(SOUND_HUSH_MS)
-        play()
     }
 
     private fun museSays(event: CallEvent.Words) {
@@ -476,18 +464,10 @@ class CallPanel(
         show(interrupt = false, inCall = true)
     }
 
-    private fun ended(outcome: MuseCall.Outcome, utterance: ByteArray? = null, suppressed: Boolean = false) {
+    private fun ended(outcome: MuseCall.Outcome) {
         val result = (outcome as? MuseCall.Outcome.Finished)?.result
         val end = (result as? CallResult.Ended)?.end
         val failure = (result as? CallResult.Failed)?.failure
-        if (utterance != null && utterance.isNotEmpty() && sendCapturedUtterance(
-                wakeCall, settings.voiceNoteFallback, hadSpeechWhileConnecting = true, suppressed, end,
-            )
-        ) {
-            close()
-            onCaptured(utterance)
-            return
-        }
         if (openVoiceNoteAfterWake(
             wakeCall, settings.voiceNoteFallback, outcome is MuseCall.Outcome.Unreachable, end, failure,
         )) {

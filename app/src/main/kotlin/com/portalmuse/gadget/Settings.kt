@@ -67,7 +67,7 @@ class Settings(context: Context) {
     fun tilesSession(): String = prefs.getString("tiles_session", null) ?: java.util.UUID.randomUUID().toString()
         .also { prefs.edit().putString("tiles_session", it).apply() }
 
-    /** Short sounds in video calls: your turn, not understood. */
+    /** A short sound when a call opened by tapping connects. */
     var callSounds: Boolean
         get() = prefs.getBoolean("call_sounds", true)
         set(value) = prefs.edit().putBoolean("call_sounds", value).apply()

@@ -55,6 +55,27 @@ object VoiceEvents {
         return parts.joinToString(" ")
     }
 
+    /**
+     * Why Muse says it dropped something: the field names, one level down, and the value of reason codes only.
+     * Never free text.
+     */
+    fun reasons(event: JSONObject): String = fields(event, nested = true).ifEmpty { "no reason" }
+
+    private fun fields(event: JSONObject, nested: Boolean): String = event.keys().asSequence()
+        .filter { it !in ENVELOPE_KEYS && FIELD.matches(it) }
+        .map { key ->
+            val value = event.opt(key)
+            when {
+                key in REASON_KEYS && value is String && REASON.matches(value) -> "$key=$value"
+                nested && value is JSONObject -> "$key{${fields(value, nested = false)}}"
+                else -> key
+            }
+        }
+        .joinToString(", ")
+
+    private val ENVELOPE_KEYS = setOf("type", "event_id", "item_id")
+    private val REASON_KEYS = setOf("reason", "code", "classification", "category", "source")
+    private val REASON = Regex("[A-Za-z0-9_.\\-]{1,40}")
     private val TYPE_KEYS = setOf("type", "event", "event_type", "kind", "method")
     private val IDENTIFIER = Regex("[a-z0-9_.\\-]{1,64}")
     /** A field name must also look like an identifier: some are data. */
