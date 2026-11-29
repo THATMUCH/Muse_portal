@@ -120,14 +120,24 @@ footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);f
 
 <section id="start">
 <h2 data-i18n="start_title">Get started</h2>
-<p class="sub" data-i18n="start_sub">You need a Meta Portal 10" on Android 10 with ADB enabled, a computer with Android Studio (JDK 17+, SDK 35, NDK 28.2, CMake 3.22.1), and a Muse account with an SDK token from gadgets.muse.ai.</p>
+<p class="sub" data-i18n="start_sub">No coding needed: just follow the steps, one at a time. You need a Meta Portal 10", a computer, and a Muse account.</p>
 <div class="steps">
-<p><strong data-i18n="start_steps">Build and install</strong></p>
-<pre><code>./tools/prepare-wakeword.sh
-./gradlew :core:test :app:assembleRelease
-adb install -r app/build/outputs/apk/release/app-release.apk
-adb shell monkey -p com.portalmuse.gadget -c android.intent.category.LAUNCHER 1</code></pre>
-<p class="small" data-i18n="start_first">First run: hold the bottom-left corner for 2 seconds to open the maintenance menu, enter your Muse SDK token, open Bluetooth pairing, then pair from the Muse phone app (Settings → Devices, developer mode).</p>
+<p><strong data-i18n="start_token_t">Step 1: get your token (your personal key)</strong></p>
+<p data-i18n-html="start_token">The Portal needs a personal key, called an SDK token, so Muse knows this Portal is yours. Get yours on <a href="https://gadgets.muse.ai">gadgets.muse.ai</a>: sign in, open Settings, then SDK tokens, create a token and copy it. Treat it like a password: never share it.</p>
+<p><strong data-i18n="start_why_t">Step 2: why do I have to open a terminal?</strong></p>
+<p data-i18n="start_why">This app is not on any app store, so there is no Install button to tap. Instead, your computer builds the app and sends it to the Portal through a USB cable. The terminal is simply a window where you give orders to the computer by typing instead of clicking. Do not worry: you only copy and paste the lines below, one at a time, and press Enter after each one.</p>
+<p><strong data-i18n="start_steps">Step 3: build the app and send it to the Portal</strong></p>
+<p class="small" data-i18n="start_prep">One-time setup first: install Android Studio (free) on the computer, download this project from GitHub, and open the terminal inside the project folder.</p>
+<p class="small" data-i18n="start_c1">This first line downloads the small piece that lets the Portal hear “Hey Muse”:</p>
+<pre><code>./tools/prepare-wakeword.sh</code></pre>
+<p class="small" data-i18n="start_c2">This line builds the app on your computer. It can take a few minutes; that is normal:</p>
+<pre><code>./gradlew :core:test :app:assembleRelease</code></pre>
+<p class="small" data-i18n="start_c3">This line sends the finished app to the Portal through the cable (plug the Portal in first):</p>
+<pre><code>adb install -r app/build/outputs/apk/release/app-release.apk</code></pre>
+<p class="small" data-i18n="start_c4">And this line opens the app on the Portal:</p>
+<pre><code>adb shell monkey -p com.portalmuse.gadget -c android.intent.category.LAUNCHER 1</code></pre>
+<p><strong data-i18n="start_first_t">Step 4: first run on the Portal</strong></p>
+<p class="small" data-i18n="start_first">Hold the bottom-left corner of the Portal screen for 2 seconds to open the maintenance menu, paste the token from step 1, open Bluetooth pairing, then pair from the Muse app on your phone (Settings → Devices, developer mode). Done: say “Hey Muse”.</p>
 </div>
 <p class="note" data-i18n="start_note">Your own wake phrase: “Hey Muse” is one fixed model. With Vosk, also on-device, you can wake the Portal with a phrase of your own, in French today, other languages welcome.</p>
 </section>
@@ -167,8 +177,8 @@ f5t:"🔔 Proactif, mais calme",f5:"Quelques fois par jour, le Portal demande à
 f6t:"🔒 Vie privée par conception",f6:"Les jetons restent sur l'appareil, chiffrés. Aucun accès shell, fichier ou micro exposé. Les approbations sensibles restent sur votre téléphone.",
 shots_title:"Captures d'écran",shots_sub:"Prises sur un Portal 10\" (1280 × 800) avec des données de démonstration. Chez vous, vous voyez votre propre Muse.",
 s1:"Accueil : heure, météo, boutons lumières, jours comptés, bouton d'appel",s2:"En appel, les réponses en tuiles à côté de Muse",s3:"Une recette, pas à pas, avec minuteur",s4:"Philips Hue : pièces, ambiance, luminosité, marche / arrêt",s5:"Des cartes de votre Muse : rendez-vous, colis, listes",s6:"L'agenda du jour, en liste simple",
-start_title:"Démarrer",start_sub:"Il vous faut un Meta Portal 10\" sous Android 10 avec ADB activé, un ordinateur avec Android Studio (JDK 17+, SDK 35, NDK 28.2, CMake 3.22.1), et un compte Muse avec un jeton SDK depuis gadgets.muse.ai.",
-start_steps:"Compiler et installer",start_first:"Premier lancement : maintenez le coin bas-gauche 2 secondes pour ouvrir le menu de maintenance, saisissez votre jeton SDK Muse, ouvrez l'appairage Bluetooth, puis appairez depuis l'app Muse (Réglages → Appareils, mode développeur).",
+start_title:"Démarrer",start_token_t:"Étape 1 : récupérez votre jeton (votre clé personnelle)",start_token:"Le Portal a besoin d'une clé personnelle, appelée jeton SDK, pour que Muse sache que ce Portal est le vôtre. Récupérez la vôtre sur <a href=\"https://gadgets.muse.ai\">gadgets.muse.ai</a> : connectez-vous, ouvrez Réglages, puis Jetons SDK, créez un jeton et copiez-le. Traitez-le comme un mot de passe : ne le partagez jamais.",start_why_t:"Étape 2 : pourquoi ouvrir un terminal ?",start_why:"Cette application n'est sur aucun magasin d'applications, donc pas de bouton Installer à toucher. À la place, votre ordinateur construit l'application et l'envoie au Portal par un câble USB. Le terminal, c'est simplement une fenêtre où l'on donne des ordres à l'ordinateur en les tapant au lieu de cliquer. Pas d'inquiétude : vous copiez-collez seulement les lignes ci-dessous, une par une, en appuyant sur Entrée après chacune.",start_prep:"Avant, une seule fois : installez Android Studio (gratuit) sur l'ordinateur, téléchargez ce projet depuis GitHub, et ouvrez le terminal dans le dossier du projet.",start_c1:"Cette première ligne télécharge le petit morceau qui permet au Portal d'entendre « Hey Muse » :",start_c2:"Cette ligne construit l'application sur votre ordinateur. Cela peut prendre quelques minutes, c'est normal :",start_c3:"Cette ligne envoie l'application terminée au Portal par le câble (branchez d'abord le Portal) :",start_c4:"Et cette ligne ouvre l'application sur le Portal :",start_first_t:"Étape 4 : premier lancement sur le Portal",start_sub:"Pas besoin de savoir coder : suivez les étapes, une par une. Il vous faut un Meta Portal 10\", un ordinateur et un compte Muse.",
+start_steps:"Étape 3 : construire l'application et l'envoyer au Portal",start_first:"Maintenez le coin bas-gauche de l'écran du Portal pendant 2 secondes pour ouvrir le menu de maintenance, collez le jeton de l'étape 1, ouvrez l'appairage Bluetooth, puis appairez depuis l'app Muse sur votre téléphone (Réglages → Appareils, mode développeur). C'est fini : dites « Hey Muse ».",
 start_note:"Votre propre phrase de réveil : « Hey Muse » est un modèle fixe. Avec Vosk, aussi sur l'appareil, vous pouvez réveiller le Portal avec la phrase de votre choix, en français aujourd'hui, autres langues bienvenues.",
 contrib_title:"Contribuer",contrib_sub:"C'est un projet communautaire et non officiel. Ajouter des langues est une excellente première contribution : l'app est en français sur un appareil français et en anglais partout ailleurs, et ce site existe déjà en anglais, français et japonais.",
 cta_github2:"Étoile & fork sur GitHub",cta_issues:"Issues",
@@ -192,8 +202,8 @@ f5t:"🔔 穏やかな先回り",f5:"1日に数回、PortalがMuseに「画面�
 f6t:"🔒 設計からのプライバシー",f6:"トークンは暗号化され端末内にとどまります。シェル、ファイル、マイクへのアクセスは公開されません。重要な承認は、あるべき場所であるスマートフォンに残ります。",
 shots_title:"スクリーンショット",shots_sub:"Portal 10インチ（1280 × 800）で、デモデータを使って撮影。あなたの端末では、あなた自身のMuseが表示されます。",
 s1:"ホーム：時計、天気、照明ボタン、日数カウント、通話ボタン",s2:"通話中、Museの横にタイルで表示される回答",s3:"タイマー付き、ステップごとのレシピ",s4:"Philips Hue：部屋、ムード、明るさ、オン／オフ",s5:"あなたのMuseからのカード：予定、荷物、リスト",s6:"1日の予定をシンプルなリストで",
-start_title:"はじめる",start_sub:"必要なもの：Android 10でADBを有効にしたMeta Portal 10インチ、Android Studio（JDK 17以降、SDK 35、NDK 28.2、CMake 3.22.1）を入れたコンピュータ、そしてgadgets.muse.aiで取得するSDKトークン付きのMuseアカウント。",
-start_steps:"ビルドとインストール",start_first:"初回起動：左下隅を2秒長押ししてメンテナンスメニューを開き、Muse SDKトークンを入力し、Bluetoothペアリングを開いてから、Museスマホアプリ（設定 → デバイス、開発者モード）でペアリングします。",
+start_title:"はじめる",start_token_t:"ステップ1：トークン（あなたの個人キー）を取得する",start_token:"Portalには、SDKトークンと呼ばれる個人キーが必要です。これでMuseがあなたのPortalだと分かります。<a href=\"https://gadgets.muse.ai\">gadgets.muse.ai</a>で取得できます：ログインして「Settings」を開き、「SDK tokens」でトークンを作成してコピーしてください。パスワードと同じです：絶対に他人に見せないでください。",start_why_t:"ステップ2：なぜターミナルを開くの？",start_why:"このアプリはアプリストアにないため、タップできる「インストール」ボタンがありません。代わりに、コンピュータがアプリを作り、USBケーブルでPortalに送ります。ターミナルとは、クリックの代わりに文字を打ってコンピュータに命令する窓のことです。心配いりません：下の行を1つずつコピー＆ペーストして、そのたびにEnterを押すだけです。",start_prep:"その前に一度だけ：コンピュータにAndroid Studio（無料）をインストールし、このプロジェクトをGitHubからダウンロードして、プロジェクトのフォルダでターミナルを開いてください。",start_c1:"この最初の行は、Portalが「Hey Muse」を聞き取れるようにする小さな部品をダウンロードします：",start_c2:"この行はコンピュータ上でアプリを作ります。数分かかることがありますが、正常です：",start_c3:"この行は完成したアプリをケーブル経由でPortalに送ります（先にPortalを接続してください）：",start_c4:"そしてこの行でPortal上でアプリを開きます：",start_first_t:"ステップ4：Portalでの初回起動",start_sub:"コーディングは不要です。手順を1つずつ進めるだけです。必要なものはMeta Portal 10インチ、コンピュータ、Museアカウントです。",
+start_steps:"ステップ3：アプリを作ってPortalに送る",start_first:"Portal画面の左下隅を2秒長押ししてメンテナンスメニューを開き、ステップ1のトークンを貼り付け、Bluetoothペアリングを開いてから、スマホのMuseアプリ（設定 → デバイス、開発者モード）でペアリングしてください。完了です：「Hey Muse」と話しかけてください。",
 start_note:"自分だけのウェイクフレーズ：「Hey Muse」は固定モデルです。端末上で動くVoskを使えば、好きなフレーズでPortalを起こせます。現在はフランス語で検証済み、他の言語も歓迎です。",
 contrib_title:"貢献する",contrib_sub:"これはコミュニティによる非公式プロジェクトです。言語の追加は最初の貢献に最適です。アプリはフランス語端末ではフランス語、それ以外では英語で表示され、このサイトはすでに英語・フランス語・日本語に対応しています。",
 cta_github2:"GitHubでスター＆フォーク",cta_issues:"Issue",
