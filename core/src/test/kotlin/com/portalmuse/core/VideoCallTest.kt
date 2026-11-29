@@ -167,6 +167,7 @@ class VideoCallTest {
 
     private fun start(
         vm: FakeVm, idle: Long = 20_000, firstTurn: Long? = null, level: Byte = 1, onEvent: (CallEvent) -> Unit = {},
+        log: (String) -> Unit = {},
     ): Started {
         edge.start()
         val registered = CountDownLatch(1)
@@ -182,7 +183,7 @@ class VideoCallTest {
         val call = VideoCall(
             link, "homelink-abcdef", audio, onVideo = pictures::add, idleTimeoutMillis = idle,
             readyTimeoutMillis = 5_000, cleanupTimeoutMillis = 2_000, permitted = { true },
-            firstTurnTimeoutMillis = firstTurn, museName = "Nova", onEvent = onEvent,
+            firstTurnTimeoutMillis = firstTurn, museName = "Nova", onEvent = onEvent, log = log,
         )
         return Started(call, CompletableFuture.supplyAsync({ call.run() }, executor), audio, pictures)
     }
@@ -334,6 +335,20 @@ class VideoCallTest {
             ),
             shown.toList(),
         )
+    }
+
+    @Test fun whyMuseDroppedSpeechIsLoggedWithoutWhatWasSaid() {
+        edge.speak = false
+        val dropped = JSONObject().put("type", "hatch.voice.input_suppressed").put("item_id", "i1")
+            .put("note", "texte privé").put("reason", "une phrase privée")
+            .put("verdict", JSONObject().put("category", "side_speech").put("text", "texte privé"))
+        val logs = LinkedBlockingQueue<String>()
+        start(vm(relay = { listOf(dropped) }), idle = 1_000, log = logs::add).result()
+        val line = logs.single { "turn: hatch.voice.input_suppressed" in it }
+        for (part in listOf("note", "reason", "verdict{", "category=side_speech", "text")) {
+            assertTrue(line, part in line)
+        }
+        assertTrue(logs.none { "privé" in it })
     }
 
     @Test fun speechInThisCallPostponesTheIdleHangUp() {

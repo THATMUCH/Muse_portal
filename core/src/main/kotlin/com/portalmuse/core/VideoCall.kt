@@ -46,7 +46,6 @@ private const val HEARD = "conversation.item.input_audio_transcription.completed
 private const val SPEECH_STARTED = "input_audio_buffer.speech_started"
 private const val MAX_EVENT_BYTES = 256 * 1024
 /** The steps of a turn, logged by name as they happen: what to read when Muse stays silent. */
-private val REASON = Regex("[A-Za-z0-9_.-]{1,40}")
 private val TURN_STEPS = setOf(
     "input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", HEARD, "hatch.voice.input_suppressed",
     "hatch.voice.turn_started", "response.created", "response.done", "response.output_audio.start",
@@ -415,9 +414,8 @@ class VideoCall(
             if (type is String && type in TURN_STEPS) {
                 if (type == SPEECH_STARTED) speechStarted = true
                 if (type == "hatch.voice.input_suppressed") speechSuppressed = true
-                // The reason code only. A note or a transcript is never part of the line.
-                val reason = (item.opt("reason") as? String)?.takeIf { REASON.matches(it) }
-                val extra = if (type == "hatch.voice.input_suppressed" && reason != null) " reason=$reason" else ""
+                // Why it was dropped: field names and reason codes. A note or a transcript is never part of the line.
+                val extra = if (type == "hatch.voice.input_suppressed") " (${VoiceEvents.reasons(item)})" else ""
                 step("$type$extra${if (ours) "" else " (not marked as this call)"}")
             }
             // Someone speaking in this call is not a silence, even before Muse answers.
