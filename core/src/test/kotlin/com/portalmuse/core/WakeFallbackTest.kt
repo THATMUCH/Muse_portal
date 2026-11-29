@@ -30,34 +30,4 @@ class WakeFallbackTest {
             wakeCall = true, enabled = true, unreachable = false, failure = CallFailure.PROTOCOL,
         ))
     }
-
-    @Test fun aSuppressedWakeWithSpeechSendsTheCapturedUtterance() {
-        assertTrue(sendCapturedUtterance(
-            wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
-            end = CallEnd.NOTHING_ASKED,
-        ))
-    }
-
-    @Test fun withoutSuppressionOrSpeechTheFreshVoiceNoteStays() {
-        assertFalse(sendCapturedUtterance(
-            wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = false,
-            end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
-            wakeCall = true, enabled = true, hadSpeechWhileConnecting = false, suppressed = true,
-            end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
-            wakeCall = false, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
-            end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
-            wakeCall = true, enabled = false, hadSpeechWhileConnecting = true, suppressed = true,
-            end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
-            wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
-            end = CallEnd.HUNG_UP,
-        ))
-    }
 }

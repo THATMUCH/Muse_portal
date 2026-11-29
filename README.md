@@ -67,7 +67,8 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 - **Counted dates and birthdays** on the home page.
 - **A home page of your own**: choose its widgets, a greeting and weather effects around your Muse, light
   buttons, a colour theme, the text size; it also works with the Portal held upright.
-- **In calls**, a small drawing and short sounds tell when it listens, thinks, speaks or did not understand.
+- **In calls**, a small drawing shows when it listens, thinks, speaks or did not understand. One short sound
+  marks the start of a call opened by tapping.
 - **Wake-up alarms and radio**: alarms ring with a station or beeps; a fixed list of public streams.
 - **Philips Hue lights** (once you pair your bridge): switch and dim rooms on screen, by voice during a
   call, or by asking your Muse.
@@ -93,7 +94,7 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 | Updating from a GitHub release | Refused by the Portal 10": its app verifier rejects the signature |
 | New screens: kinds of tiles, recipe, counted dates, theme, upright layout, moods list | Shown on a real device with sample data |
 | Spoken timers, alarms, light moods, colours and brightness | Tried on a real device |
-| Routines, recipe steps by voice, call sounds | New: unit tests only |
+| Routines, recipe steps by voice | New: unit tests only |
 | Tiles during calls | Tried on a real device; they follow the answer by about 15 s |
 | A wake phrase in another language | Never tried |
 | Web page hand-off, send to phone, alarms, voice requests other than volume and lights | New: unit tests only |
