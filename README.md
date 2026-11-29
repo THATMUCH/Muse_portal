@@ -199,9 +199,6 @@ when a line is an error, for example a failed session, an HTTP error, a recorder
 that ends because Muse dropped the speech and sent nothing audible. **Copy** puts those lines on the
 clipboard. The same lines are written to logcat under the tag `PortalMuse`.
 
-If a call opened by the wake phrase hears nothing, or cannot connect, the Portal opens a voice note
-instead (the same path as a typed message). Turn that off under **Voice and calls**.
-
 For the lights, choose **Philips Hue lights > Pair the Hue bridge**, then press the round button on the
 bridge. A **Lights** tile then appears under **More**.
 

@@ -12,25 +12,21 @@ private const val BITRATE = 32_000
 private const val FRAME_US = 20_000L
 private const val PRE_SKIP = 312
 
-/**
- * Android's Opus encoder and decoder. The encoder serves one thread, the decoder another.
- *
- * Digital silence is not fed to the encoder. After the wake phrase, the "lost" chime mutes the microphone
- * with zeros; on some devices that wedges the encoder in comfort-noise, so the speech that follows is
- * packetized but the server never hears it. A silence packet is captured once, the encoder is started
- * again clean, and later zeros reuse that packet.
- */
+/** Android's Opus encoder and decoder. The encoder serves one thread, the decoder another. */
 class OpusCodec : AutoCloseable {
-    private var encoder: MediaCodec
+    private val encoder: MediaCodec
     private val decoder: MediaCodec
     private var sentUs = 0L
     private var receivedUs = 0L
-    private val silence: ByteArray?
 
     init {
-        encoder = startEncoder()
-        silence = primeSilence()
-        replaceEncoder()
+        val encoding = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
+        }
+        encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
+        encoder.configure(encoding, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
         // Android's decoder expects the Opus header and two durations in nanoseconds.
         val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN).put("OpusHead".toByteArray())
             .put(1).put(1).putShort(PRE_SKIP.toShort()).putInt(RATE).putShort(0).put(0)
@@ -45,41 +41,10 @@ class OpusCodec : AutoCloseable {
         decoder.start()
     }
 
-    /** 20 ms of 48 kHz mono PCM; zero, one or several packets. Exact zeros reuse the primed silence packet. */
+    /** 20 ms of 48 kHz mono PCM; zero, one or several packets. */
     fun encode(pcm: ByteArray): List<ByteArray> {
-        val cached = silence
-        if (cached != null && pcm.all { it.toInt() == 0 }) return listOf(cached)
         sentUs += FRAME_US
         return pass(encoder, pcm, sentUs)
-    }
-
-    private fun startEncoder(): MediaCodec {
-        val encoding = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
-            setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
-        }
-        return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).also {
-            it.configure(encoding, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            it.start()
-        }
-    }
-
-    /** One silent frame, so a later mute does not have to touch the encoder. `null` if nothing came out. */
-    private fun primeSilence(): ByteArray? {
-        var found: ByteArray? = null
-        repeat(3) {
-            sentUs += FRAME_US
-            val packets = pass(encoder, ByteArray(FRAME_BYTES), sentUs)
-            if (found == null) found = packets.maxByOrNull { it.size }
-        }
-        return found
-    }
-
-    private fun replaceEncoder() {
-        runCatching { encoder.stop() }
-        encoder.release()
-        encoder = startEncoder()
-        sentUs = 0
     }
 
     fun decode(opus: ByteArray): ByteArray {
@@ -120,9 +85,9 @@ class OpusCodec : AutoCloseable {
     }
 
     override fun close() {
-        runCatching { encoder.stop() }
-        encoder.release()
-        runCatching { decoder.stop() }
-        decoder.release()
+        for (codec in listOf(encoder, decoder)) {
+            runCatching { codec.stop() }
+            codec.release()
+        }
     }
 }

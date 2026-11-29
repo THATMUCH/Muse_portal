@@ -60,6 +60,7 @@ class DiagnosticsLog(
 object DiagFormat {
     private const val MAX_MESSAGE = 180
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val HTTP_ERROR = Regex("HTTP [45]\\d\\d")
     private val BEARER = Regex("(?i)bearer\\s+\\S+")
     private val HATCH = Regex("(?i)hatch_(refresh|access|vm):\\S+")
     private val JWT = Regex("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
@@ -80,7 +81,7 @@ object DiagFormat {
         if (listOf("failed", "refused", "unavailable", "revoked", "error", "denied").any { it in lower }) {
             return DiagLevel.ERROR
         }
-        if (Regex("HTTP [45]\\d\\d").containsMatchIn(message)) return DiagLevel.ERROR
+        if (HTTP_ERROR.containsMatchIn(message)) return DiagLevel.ERROR
         if (message.startsWith("session ended:") && "CLOSED" !in message && "STOPPED" !in message) return DiagLevel.ERROR
         if ("NOTHING_ASKED" in message) return DiagLevel.ERROR
         return DiagLevel.INFO
