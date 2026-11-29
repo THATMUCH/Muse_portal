@@ -2,31 +2,46 @@ package com.portalmuse.gadget
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.util.Log
+import com.portalmuse.core.MicrophoneFrames
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+private const val TAG = "PortalMuse"
 private const val RATE = 48_000
 private const val FRAME_BYTES = 960 * 2 // 20 ms
 private const val BITRATE = 32_000
 private const val FRAME_US = 20_000L
 private const val PRE_SKIP = 312
+/** Warm-up frames: the encoder often emits nothing until a few silent frames have gone in. */
+private const val PRIME_FRAMES = 12
 
-/** Android's Opus encoder and decoder. The encoder serves one thread, the decoder another. */
+/**
+ * Android's Opus encoder and decoder. The encoder serves one thread, the decoder another.
+ *
+ * Digital silence is not fed to the speech encoder. After the wake phrase, the hush sends zeros; on some
+ * devices that leaves the encoder emitting comfort noise, so later speech is packetized but never detected.
+ * A silence packet is captured on a throwaway encoder. If that yields nothing, zeros send no packet (the
+ * RTP clock still advances) and are never given to the encoder used for speech.
+ */
 class OpusCodec : AutoCloseable {
     private val encoder: MediaCodec
     private val decoder: MediaCodec
+    private val frames: MicrophoneFrames
     private var sentUs = 0L
     private var receivedUs = 0L
 
     init {
-        val encoding = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
-            setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
-        }
-        encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
-        encoder.configure(encoding, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        encoder.start()
+        val silence = primeSilence()
+        encoder = startEncoder()
+        frames = MicrophoneFrames(
+            speech = { pcm ->
+                sentUs += FRAME_US
+                pass(encoder, pcm, sentUs)
+            },
+            silence,
+        )
         // Android's decoder expects the Opus header and two durations in nanoseconds.
         val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN).put("OpusHead".toByteArray())
             .put(1).put(1).putShort(PRE_SKIP.toShort()).putInt(RATE).putShort(0).put(0)
@@ -41,10 +56,36 @@ class OpusCodec : AutoCloseable {
         decoder.start()
     }
 
-    /** 20 ms of 48 kHz mono PCM; zero, one or several packets. */
-    fun encode(pcm: ByteArray): List<ByteArray> {
-        sentUs += FRAME_US
-        return pass(encoder, pcm, sentUs)
+    /** 20 ms of 48 kHz mono PCM. Zeros reuse the primed silence packet, or nothing if it was not captured. */
+    fun encode(pcm: ByteArray): List<ByteArray> = frames.packetsFor(pcm)
+
+    private fun startEncoder(): MediaCodec {
+        val encoding = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
+        }
+        return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).also {
+            it.configure(encoding, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            it.start()
+        }
+    }
+
+    /** Several silent frames on an encoder that is then thrown away. `null` if no packet came out. */
+    private fun primeSilence(): ByteArray? {
+        val primer = startEncoder()
+        try {
+            var time = 0L
+            repeat(PRIME_FRAMES) {
+                time += FRAME_US
+                val packet = pass(primer, ByteArray(FRAME_BYTES), time).firstOrNull { it.isNotEmpty() }
+                if (packet != null) return packet
+            }
+        } finally {
+            runCatching { primer.stop() }
+            primer.release()
+        }
+        Log.w(TAG, "opus: silence packet not primed")
+        return null
     }
 
     fun decode(opus: ByteArray): ByteArray {

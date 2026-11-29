@@ -180,7 +180,7 @@ class VideoCall(
                 log(
                     "video microphone summary: $micFrames chunks ($micAudible with sound, $micMuted forced " +
                         "silence), peak level ${micPeak.toInt()}, $sentPackets packets sent; Muse audible in " +
-                        "$museAudible packets",
+                        "$museAudible packets, peak ${musePeak.toInt()}",
                 )
                 it.close()
             }
@@ -238,6 +238,7 @@ class VideoCall(
     @Volatile private var museAudible = 0
     @Volatile private var speechStarted = false
     @Volatile private var speechSuppressed = false
+    @Volatile private var musePeak = 0.0
 
     private fun sendLoop(session: MediaSession) {
         val silence = ByteArray(FRAME_BYTES)
@@ -265,10 +266,9 @@ class VideoCall(
                     spokeAt = clock()
                 }
                 micPeak = maxOf(micPeak, level)
-                for (packet in audio.encode(if (gated) silence else pcm)) {
-                    session.sendAudio(packet)
-                    sentPackets++
-                }
+                val packets = audio.encode(if (gated) silence else pcm)
+                session.sendAudioFrame(packets)
+                sentPackets += packets.size
                 if (micFrames % 50 == 0) log(DiagFormat.micProgress(micAudible, micMuted, sentPackets, micPeak.toInt()))
             }
         } catch (e: RuntimeException) {
@@ -286,7 +286,9 @@ class VideoCall(
                 if (opus != null) {
                     val pcm = audio.decode(opus)
                     if (pcm.isNotEmpty()) {
-                        if (rms(pcm) > AUDIBLE_RMS) {
+                        val level = rms(pcm)
+                        if (level > musePeak) musePeak = level
+                        if (level > AUDIBLE_RMS) {
                             museAudible++
                             // The microphone is muted before the sound comes out.
                             playingUntil = clock() + pcm.size / 96 + SETTLE_MS
@@ -336,7 +338,7 @@ class VideoCall(
                 log(DiagFormat.nothingAsked(
                     speechStarted, speechSuppressed, micAudible, sentPackets, session.stats.audioPackets, museAudible,
                 ))
-                if (session.stats.audioPackets > 0) log(DiagFormat.museAudio(session.stats.audioPackets, museAudible, 0))
+                if (session.stats.audioPackets > 0) log(DiagFormat.museAudio(session.stats.audioPackets, museAudible, musePeak.toInt()))
                 return CallEnd.NOTHING_ASKED
             }
             val quiet = now - activity
