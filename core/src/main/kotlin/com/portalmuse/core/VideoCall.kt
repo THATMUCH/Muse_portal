@@ -46,6 +46,7 @@ private const val HEARD = "conversation.item.input_audio_transcription.completed
 private const val SPEECH_STARTED = "input_audio_buffer.speech_started"
 private const val MAX_EVENT_BYTES = 256 * 1024
 /** The steps of a turn, logged by name as they happen: what to read when Muse stays silent. */
+private val REASON = Regex("[A-Za-z0-9_.-]{1,40}")
 private val TURN_STEPS = setOf(
     "input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", HEARD, "hatch.voice.input_suppressed",
     "hatch.voice.turn_started", "response.created", "response.done", "response.output_audio.start",
@@ -179,7 +180,7 @@ class VideoCall(
                 log(
                     "video microphone summary: $micFrames chunks ($micAudible with sound, $micMuted forced " +
                         "silence), peak level ${micPeak.toInt()}, $sentPackets packets sent; Muse audible in " +
-                        "$museAudible packets",
+                        "$museAudible of $musePackets packets, peak ${musePeak.toInt()}",
                 )
                 it.close()
             }
@@ -223,16 +224,22 @@ class VideoCall(
             permitted,
         )
         media = session
-        log("video call: media connected over ${session.connect(readyTimeoutMillis)}")
+        val transport = session.connect(readyTimeoutMillis)
+        log(DiagFormat.media(transport))
+        log("video call: media connected over $transport")
         return session
     }
 
     private var micFrames = 0
-    private var micAudible = 0
-    private var micMuted = 0
-    private var micPeak = 0.0
-    private var sentPackets = 0
+    @Volatile private var micAudible = 0
+    @Volatile private var micMuted = 0
+    @Volatile private var micPeak = 0.0
+    @Volatile private var sentPackets = 0
+    @Volatile private var musePackets = 0
+    @Volatile private var musePeak = 0.0
     @Volatile private var museAudible = 0
+    @Volatile private var speechStarted = false
+    @Volatile private var speechSuppressed = false
 
     private fun sendLoop(session: MediaSession) {
         val silence = ByteArray(FRAME_BYTES)
@@ -260,10 +267,11 @@ class VideoCall(
                     spokeAt = clock()
                 }
                 micPeak = maxOf(micPeak, level)
-                for (packet in audio.encode(if (gated) silence else pcm)) {
-                    session.sendAudio(packet)
-                    sentPackets++
-                }
+                // One frame, one step of the RTP clock, including a silence the codec does not packetize.
+                val packets = audio.encode(if (gated) silence else pcm)
+                session.sendAudioFrame(packets)
+                sentPackets += packets.size
+                if (micFrames % 50 == 0) log(DiagFormat.micProgress(micAudible, micMuted, sentPackets, micPeak.toInt()))
             }
         } catch (e: RuntimeException) {
             if (!ended) log("video call: microphone failed (${e.javaClass.simpleName})")
@@ -280,7 +288,11 @@ class VideoCall(
                 if (opus != null) {
                     val pcm = audio.decode(opus)
                     if (pcm.isNotEmpty()) {
-                        if (rms(pcm) > AUDIBLE_RMS) {
+                        musePackets++
+                        val level = rms(pcm)
+                        musePeak = maxOf(musePeak, level)
+                        if (musePackets % 25 == 0) log(DiagFormat.museAudio(musePackets, museAudible, musePeak.toInt()))
+                        if (level > AUDIBLE_RMS) {
                             museAudible++
                             // The microphone is muted before the sound comes out.
                             playingUntil = clock() + pcm.size / 96 + SETTLE_MS
@@ -326,7 +338,12 @@ class VideoCall(
             }
             if (now - started >= overallTimeoutMillis) return CallEnd.TOO_LONG
             val first = firstTurnTimeoutMillis
-            if (first != null && museAudible == 0 && now - started >= first) return CallEnd.NOTHING_ASKED
+            if (first != null && museAudible == 0 && now - started >= first) {
+                log(DiagFormat.nothingAsked(
+                    speechStarted, speechSuppressed, micAudible, sentPackets, musePackets, museAudible,
+                ))
+                return CallEnd.NOTHING_ASKED
+            }
             val quiet = now - activity
             val starting = spokeAt != 0L && now - spokeAt < VOICE_GRACE_MS && quiet < idleTimeoutMillis + MAX_GRACE_MS
             if (now >= playingUntil && quiet >= idleTimeoutMillis && !starting) return CallEnd.IDLE
@@ -397,7 +414,14 @@ class VideoCall(
         val here = ours || spokeAt != 0L && clock() - spokeAt < OWN_SPEECH_MS
         for (item in VoiceEvents.objects(event)) {
             val type = item.opt("type")
-            if (type is String && type in TURN_STEPS) step("$type${if (ours) "" else " (not marked as this call)"}")
+            if (type is String && type in TURN_STEPS) {
+                if (type == SPEECH_STARTED) speechStarted = true
+                if (type == "hatch.voice.input_suppressed") speechSuppressed = true
+                // The reason code only. A note or a transcript is never part of the line.
+                val reason = (item.opt("reason") as? String)?.takeIf { REASON.matches(it) }
+                val extra = if (type == "hatch.voice.input_suppressed" && reason != null) " reason=$reason" else ""
+                step("$type$extra${if (ours) "" else " (not marked as this call)"}")
+            }
             // Someone speaking in this call is not a silence, even before Muse answers.
             if (ours && (type == SPEECH_STARTED || type == HEARD)) activity = clock()
             // Written on screen only for this call: another one may be going on, on the phone.

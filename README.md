@@ -187,8 +187,20 @@ Open the **maintenance menu** by holding the bottom left corner for 2 seconds.
 ## Using it
 
 The home screen has your quick actions, a **More** button (feed, messages, photo, apps) and the call
-button. The menu has nine sections: voice and calls, what Muse may do, screen, Philips Hue lights,
-routines, Muse connection, update, information, and quit.
+button. The menu has ten entries: voice and calls, what Muse may do, screen, Philips Hue lights,
+routines, Muse connection, diagnostics, update, information, and quit.
+
+### Diagnostics
+
+Hold the bottom left corner for 2 seconds, then choose **Diagnostics**. The panel lists the last 200
+events of the network (connected, validated, the kind of link — not the Wi-Fi name), the Muse session,
+voice capture and what the server answers: statuses, sizes and durations only. It also opens by itself
+when a line is an error, for example a failed session, an HTTP error, a recorder failure, or a wake call
+that ends because Muse dropped the speech and sent nothing audible. **Copy** puts those lines on the
+clipboard. The same lines are written to logcat under the tag `PortalMuse`.
+
+If a call opened by the wake phrase hears nothing, or cannot connect, the Portal opens a voice note
+instead (the same path as a typed message). Turn that off under **Voice and calls**.
 
 For the lights, choose **Philips Hue lights > Pair the Hue bridge**, then press the round button on the
 bridge. A **Lights** tile then appears under **More**.

@@ -26,9 +26,6 @@ private const val CHECK_INTERVAL_MS = 200L
 private const val CONSENT_INTERVAL_MS = 4_000L
 private const val CONSENT_TIMEOUT_MS = 30_000L
 private const val RESPONSE_WINDOW_MS = 5_000L
-/** 20 ms at 48 kHz. */
-private const val OPUS_FRAME_SAMPLES = 960
-
 /** What the media delivers, from the receiving threads. */
 interface MediaListener {
     /** An Opus packet from Muse, in order. */
@@ -75,8 +72,7 @@ class MediaSession(
     private val lock = Any()
     @Volatile private var selected: Path? = null
     @Volatile private var closed = false
-    private var sequence = random.nextInt(1 shl 16)
-    private var timestamp = random.nextInt().toLong() and 0xFFFFFFFFL
+    private val audioTimeline = AudioTimeline(random.nextInt(1 shl 16), random.nextInt().toLong() and 0xFFFFFFFFL)
     private var audioSequence: Int? = null
     private var lastKeyframeRequest = 0L
     private var lastConsent = 0L
@@ -276,15 +272,17 @@ class MediaSession(
         selected?.send?.invoke(srtp.protectRtcp(Rtp.pictureLoss(CLIENT_VIDEO_SSRC, SERVER_VIDEO_SSRC)))
     }
 
-    /** A 20 ms Opus packet. */
+    /**
+     * One 20 ms of microphone, as Opus packets. The clock moves by one frame even when [packets] is empty, and
+     * a burst of packets shares that frame: see [AudioTimeline].
+     */
     @Synchronized
-    fun sendAudio(opus: ByteArray) {
+    fun sendAudioFrame(packets: List<ByteArray>) {
         val path = selected ?: return
         if (closed) return
-        val packet = Rtp.build(OPUS_PAYLOAD, sequence and 0xFFFF, timestamp, CLIENT_AUDIO_SSRC, opus)
-        sequence = (sequence + 1) and 0xFFFF
-        timestamp = (timestamp + OPUS_FRAME_SAMPLES) and 0xFFFFFFFFL
-        path.send(srtp.protectRtp(packet))
+        for (out in audioTimeline.frame(packets)) {
+            path.send(srtp.protectRtp(Rtp.build(OPUS_PAYLOAD, out.sequence, out.timestamp, CLIENT_AUDIO_SSRC, out.payload)))
+        }
     }
 
     fun close() {

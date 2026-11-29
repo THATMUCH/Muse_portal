@@ -18,6 +18,7 @@ import com.portalmuse.core.CallEnd
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
+import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
 
 private const val MICROPHONE_REQUEST = 8
@@ -38,6 +39,8 @@ class CallPanel(
     root: FrameLayout,
     /** The user touched "Hang up". */
     private val onHangUp: () -> Unit,
+    /** A wake call heard nothing or could not connect: the voice note takes over. */
+    private val onWakeFailed: () -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -196,6 +199,7 @@ class CallPanel(
         exchange = TileExchange()
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wakeMic?.close()
+            Trace.error(DiagFormat.microphone(false))
             stopped(tr(
                 "Allow the microphone to make calls.",
                 "Autorisation du micro nécessaire pour appeler.",
@@ -207,6 +211,7 @@ class CallPanel(
             wakeMic?.close()
             return
         }
+        Trace.info(DiagFormat.microphone(true))
         videoCall = video
         status.text = if (wakeCall) tr("I'm listening, go ahead…", "Je vous écoute, parlez…") else "Connexion…"
         show(interrupt = false, inCall = true)
@@ -454,6 +459,11 @@ class CallPanel(
     private fun ended(outcome: MuseCall.Outcome) {
         val result = (outcome as? MuseCall.Outcome.Finished)?.result
         val end = (result as? CallResult.Ended)?.end
+        if (wakeFallback(outcome)) {
+            close()
+            onWakeFailed()
+            return
+        }
         // Hung up, woken without a request, or something the device did itself: nothing to read.
         if (end == CallEnd.HUNG_UP || end == CallEnd.NOTHING_ASKED || end == CallEnd.DONE_HERE) return close()
         if (videoCall && end == null) {
@@ -469,6 +479,17 @@ class CallPanel(
             return
         }
         stopped(describe(outcome), if (end != null) AFTER_END_MS else AFTER_FAILURE_MS)
+    }
+
+    /** The wake call produced nothing usable, and the owner still wants a voice note. */
+    private fun wakeFallback(outcome: MuseCall.Outcome): Boolean {
+        if (!wakeCall || !settings.voiceNoteFallback) return false
+        if (outcome is MuseCall.Outcome.Unreachable) return true
+        val result = (outcome as? MuseCall.Outcome.Finished)?.result ?: return false
+        return when (result) {
+            is CallResult.Ended -> result.end == CallEnd.NOTHING_ASKED
+            is CallResult.Failed -> result.failure == CallFailure.CONNECTION || result.failure == CallFailure.NOT_READY
+        }
     }
 
     private fun stopped(message: String, closeAfterMillis: Long) {

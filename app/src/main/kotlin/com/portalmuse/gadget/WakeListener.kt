@@ -1,5 +1,6 @@
 package com.portalmuse.gadget
 
+import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.RecentSound
 import com.portalmuse.core.tr
 import android.annotation.SuppressLint
@@ -8,10 +9,8 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import kotlin.concurrent.thread
 
-private const val TAG = "PortalMuse"
 private const val RATE = 16_000
 private const val CHUNK = 320 // 20 ms, like the firmware
 /** The most recent sound kept while listening, for what follows a phrase recognized a moment late. */
@@ -41,7 +40,7 @@ class WakeListener(
             val problem = try {
                 listen()
             } catch (e: RuntimeException) {
-                Log.e(TAG, "listening failed: ${e.javaClass.simpleName}")
+                Trace.error("listening failed: ${e.javaClass.simpleName}")
                 tr("the microphone is unavailable", "le micro est indisponible")
             }
             if (problem != null) main.post { if (!stopped) onFailure(problem) }
@@ -76,7 +75,7 @@ class WakeListener(
                     "le micro est indisponible",
                 )
                 recorder.startRecording()
-                Log.i(TAG, "“$name” listening started")
+                Trace.info("wake: “$name” listening started")
                 val samples = ShortArray(CHUNK)
                 val recent = RecentSound(RECENT)
                 while (!stopped) {
@@ -84,7 +83,7 @@ class WakeListener(
                     if (read <= 0) return tr("the microphone is unavailable", "le micro est indisponible")
                     recent.add(samples, read)
                     if (engine.feed(samples, read)) {
-                        Log.i(TAG, "“$name” heard")
+                        Trace.info(DiagFormat.wake())
                         val mic = WakeMic(recorder, recent.last(engine.tailSamples))
                         handedOver = true
                         main.post { if (!stopped) onWake(mic) else mic.close() }

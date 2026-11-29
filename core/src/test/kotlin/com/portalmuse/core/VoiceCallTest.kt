@@ -206,6 +206,7 @@ class VoiceCallTest {
         result()
         val line = logs.single { it.startsWith("speech dropped") }
         assertTrue(line, "reason=side_speech" in line && "note" in line)
+        assertTrue(logs.any { it == "call event conversation.item.input_audio_transcription.completed" })
         assertTrue(logs.none { "privé" in it || "quelle heure" in it || "bonjour" in it })
     }
 

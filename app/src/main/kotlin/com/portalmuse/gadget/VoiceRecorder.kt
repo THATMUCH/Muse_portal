@@ -6,12 +6,11 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.portalmuse.core.DiagFormat
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
-private const val TAG = "PortalMuse"
 private const val SAMPLE_RATE = 16_000
 /** 100 ms of 16 bit mono sound. */
 private const val BLOCK_BYTES = SAMPLE_RATE / 10 * 2
@@ -57,12 +56,23 @@ class VoiceRecorder(
     @SuppressLint("MissingPermission")
     fun start() {
         thread(name = "voice") {
+            Trace.info(DiagFormat.recorder("started"))
             val result = try {
                 record()
             } catch (e: RuntimeException) {
-                Log.e(TAG, "microphone failed: ${e.javaClass.simpleName}")
+                Trace.error("microphone failed: ${e.javaClass.simpleName}")
                 Result.Failed
             }
+            Trace.info(DiagFormat.recorder("stopped"))
+            val line = when (result) {
+                is Result.Audio -> DiagFormat.recorderResult(
+                    "Audio", result.pcm.size, result.pcm.size * 1000L / (result.sampleRate * 2),
+                )
+                Result.Muted -> DiagFormat.recorderResult("Muted", null, null)
+                Result.NothingHeard -> DiagFormat.recorderResult("NothingHeard", null, null)
+                Result.Failed -> DiagFormat.recorderResult("Failed", null, null)
+            }
+            if (result is Result.Audio || result is Result.NothingHeard) Trace.info(line) else Trace.error(line)
             main.post { if (!cancelled) onDone(result) }
         }
     }
@@ -107,7 +117,7 @@ class VoiceRecorder(
                 if (!spoke && blocks >= NO_SPEECH_BLOCKS) break
             }
             // Levels only, never the sound: useful to tune the thresholds.
-            Log.i(TAG, "listening: ${blocks / 10.0} s, max level ${loudest.toInt()}, floor " +
+            Trace.info("listening: ${blocks / 10.0} s, max level ${loudest.toInt()}, floor " +
                 "${floor.toInt()}, speech $spoke")
             if (loudest == 0.0) return Result.Muted
             // A touch on "Send" is authoritative, even if detection recognized nothing.

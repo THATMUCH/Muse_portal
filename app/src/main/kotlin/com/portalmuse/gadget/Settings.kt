@@ -105,6 +105,14 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("video_calls", true)
         set(value) = prefs.edit().putBoolean("video_calls", value).apply()
 
+    /**
+     * After "Hey Muse", if the call hears nothing or cannot connect, open a voice note instead.
+     * On until turned off: that path is the same one as a typed message.
+     */
+    var voiceNoteFallback: Boolean
+        get() = prefs.getBoolean("voice_note_fallback", true)
+        set(value) = prefs.edit().putBoolean("voice_note_fallback", value).apply()
+
     /** The latest messages button: the screen is shared, it can be removed. */
     var historyShown: Boolean
         get() = prefs.getBoolean("history_shown", true)
