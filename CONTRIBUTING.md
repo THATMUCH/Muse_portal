@@ -54,20 +54,6 @@ will not be merged.
   from the app's content-free logs.
 - Make the video **background removal** cleaner at the edges.
 
-## Licences
-
-The project is [Apache License 2.0](LICENSE).
-
-The three limits below are a new project rule. They were not in this file before:
-
-- Do not add AGPL code.
-- A new dependency must be MIT, Apache or BSD, and needs an entry in [NOTICE](NOTICE).
-- A dual-licensed library is allowed when this project uses the MIT, Apache or BSD option.
-
-JNA, already a dependency, is Apache 2.0 or LGPL 2.1 and is used here under Apache 2.0
-([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Components already listed in [NOTICE](NOTICE)
-and THIRD_PARTY_NOTICES.md stay as recorded.
-
 ## Pull requests
 
 Keep each pull request to one topic, describe how you tested it, and open an issue first for large
