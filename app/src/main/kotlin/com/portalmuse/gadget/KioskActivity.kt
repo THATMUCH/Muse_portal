@@ -798,6 +798,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         page.close()
         listener?.stop()
         listener = null
+        mic.noteBeep()
         Chime.heard()
         photoFrame.close()
         hub.close()
