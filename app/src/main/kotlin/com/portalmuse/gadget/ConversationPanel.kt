@@ -172,6 +172,13 @@ class ConversationPanel(
 
     val isOpen get() = panel.visibility == View.VISIBLE
 
+    /** A wake call heard nothing or could not connect. Same path as a typed message. */
+    fun listenFromWake() {
+        Log.i(TAG, "voice note: opened after the call")
+        if (!isOpen) show()
+        startListening()
+    }
+
     fun reloadAvatar() = avatar.reload()
 
     /** The call button only appears once the Portal is paired and the panels are closed. */

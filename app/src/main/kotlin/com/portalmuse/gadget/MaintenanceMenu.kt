@@ -169,6 +169,15 @@ class MaintenanceMenu(
             )
             add(
                 Entry(tr(
+                    "If the wake call does not go through, send a voice note: ${yes(settings.voiceNoteFallback)}",
+                    "Si l'appel du mot de réveil n'aboutit pas, envoyer une note vocale : ${yes(settings.voiceNoteFallback)}",
+                )) {
+                    settings.voiceNoteFallback = !settings.voiceNoteFallback
+                    voiceMenu()
+                },
+            )
+            add(
+                Entry(tr(
                     "Replies read aloud: ${yes(settings.spokenReplies)}",
                     "Réponses lues à voix haute : ${yes(settings.spokenReplies)}",
                 )) {

@@ -217,6 +217,9 @@ The guide your Muse reads is [`app/src/main/assets/guide.md`](app/src/main/asset
 
 ## Your own wake phrase
 
+If a call opened by the wake phrase hears nothing, or cannot connect, the Portal opens a voice note
+(the same path as a typed message). Turn that off under **Voice and calls**.
+
 "Hey Muse" is a model trained for those two words only. To wake the device with other words, add a small
 speech model before building. Nothing is trained: you type your phrase on the device.
 
