@@ -20,6 +20,7 @@ import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
+import com.portalmuse.core.openVoiceNoteAfterWake
 
 private const val MICROPHONE_REQUEST = 8
 /** Time to read why the call ended, before going back to the home screen. */
@@ -39,6 +40,8 @@ class CallPanel(
     root: FrameLayout,
     /** The user touched "Hang up". */
     private val onHangUp: () -> Unit,
+    /** A wake call heard nothing or could not connect: the voice note takes over. */
+    private val onWakeFailed: () -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -457,6 +460,14 @@ class CallPanel(
     private fun ended(outcome: MuseCall.Outcome) {
         val result = (outcome as? MuseCall.Outcome.Finished)?.result
         val end = (result as? CallResult.Ended)?.end
+        val failure = (result as? CallResult.Failed)?.failure
+        if (openVoiceNoteAfterWake(
+            wakeCall, settings.voiceNoteFallback, outcome is MuseCall.Outcome.Unreachable, end, failure,
+        )) {
+            close()
+            onWakeFailed()
+            return
+        }
         // Hung up, woken without a request, or something the device did itself: nothing to read.
         if (end == CallEnd.HUNG_UP || end == CallEnd.NOTHING_ASKED || end == CallEnd.DONE_HERE) return close()
         if (videoCall && end == null) {
