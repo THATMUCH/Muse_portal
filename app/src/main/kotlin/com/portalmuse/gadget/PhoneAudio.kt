@@ -69,6 +69,8 @@ class PhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : CallA
     val silentSpeaker get() = manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
 
     override fun read(): ByteArray? {
+        // No align() here. A wake-opened voice call keeps what was said while connecting.
+        // Only VideoPhoneAudio trims that backlog, and only for a video call.
         val frame = (if (recorder != null) record(recorder) else wakeMic?.read()) ?: return null
         for (i in 1 until frame.size step 2) loudest = maxOf(loudest, Math.abs(frame[i].toInt()) shl 8)
         return frame

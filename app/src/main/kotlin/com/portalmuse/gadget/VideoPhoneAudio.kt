@@ -41,9 +41,9 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
     @Volatile private var capturing = true
     private var previous = 0
     private val halfGapMillis = WakeVideoPreRoll.halfGapMillis()
+    private var videoAligned = false
 
     init {
-        wakeMic?.pace(WakeVideoPreRoll.paceMillis())
         recorder = if (wakeMic == null) openRecorder() else null
         val minimumOut = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         track = AudioTrack.Builder()
@@ -95,6 +95,10 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
             half = null
             Thread.sleep(halfGapMillis)
             return it
+        }
+        if (!videoAligned) {
+            videoAligned = true
+            wakeMic?.align(WakeVideoPreRoll.MODE)
         }
         val frame = wakeMic?.read() ?: return null
         half = frame.copyOfRange(CAPTURE_BYTES, frame.size)

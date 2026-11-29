@@ -46,6 +46,8 @@ class WakeMic(
             WakeVideoPreRoll.keeps(capturedAt, connectedAt, beepAtMillis, mode).also { if (it) kept++ }
         }
         Log.i("PortalMuse", "wake pre-roll: ${mode.name}, kept $kept of $total")
+        // Live adds no gap of its own. A 40 ms wait on top of the microphone would fall behind over a long call.
+        pace(WakeVideoPreRoll.paceMillis(mode))
     }
 
     private fun capture(): ByteArray? {
@@ -61,13 +63,7 @@ class WakeMic(
         return Upsampler.to24k(frame)
     }
 
-    private val aligned = AtomicBoolean()
-
-    fun read(): ByteArray? {
-        // The first read is after the media path connects: that is when the backlog is cut.
-        if (aligned.compareAndSet(false, true)) align(WakeVideoPreRoll.MODE)
-        return preRoll.read()
-    }
+    fun read(): ByteArray? = preRoll.read()
 
     /** The minimum gap between two chunks while catching up. */
     fun pace(millis: Long) {
