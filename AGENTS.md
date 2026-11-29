@@ -101,12 +101,18 @@ never removes or disables a system app.
 The project is [Apache License 2.0](LICENSE). CONTRIBUTING.md says contributions are
 released under that licence.
 
-- Do not add AGPL code.
-- Add only MIT, Apache or BSD code.
-- Each such dependency needs an entry in [NOTICE](NOTICE).
+The limits below are a new project rule. They are written in CONTRIBUTING.md and were
+not in the repository before that. They apply to code and dependencies added from now
+on. They do not rewrite the notices for components already recorded.
 
-Components already recorded are listed in [NOTICE](NOTICE) and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Do not add AGPL code.
+- A new dependency must be MIT, Apache or BSD, and needs an entry in [NOTICE](NOTICE).
+- A dual-licensed library is allowed when this project uses the MIT, Apache or BSD
+  option.
+
+JNA, already a dependency, is Apache 2.0 or LGPL 2.1 and is used here under Apache 2.0
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Components already listed in
+[NOTICE](NOTICE) and THIRD_PARTY_NOTICES.md stay as recorded.
 
 ## Workflow
 
@@ -130,6 +136,8 @@ and that device note.
 - Do not commit secrets or keystores. `.gitignore` ignores `*.keystore`, `*.jks`,
   `.env` and `*.token`. The signing key is `~/.android/debug.keystore`. The README
   says to back it up and never publish it.
-- Do not change signing. In `app/build.gradle.kts` the release build uses the debug
-  signing config so an update keeps pairing and settings.
+- Do not change signing unless an issue explicitly asks for it
+  ([#8](https://github.com/THATMUCH/Muse_portal/issues/8)). Today `app/build.gradle.kts`
+  signs the release build with the debug signing config, so an update keeps pairing
+  and settings. #8 plans a dedicated release key kept outside the repository.
 - Do not disable or remove a system app, and do not unlock the bootloader.

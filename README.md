@@ -305,6 +305,7 @@ adb logcat -s PortalMuse PortalMuseBle
 - Cleartext HTTP is allowed for a local dashboard.
 - Found a security problem? Please do not open a public issue. Report it privately from the
   repository's **Security** tab ([report a vulnerability](https://github.com/ThatMuch/Muse_portal/security/advisories/new)).
+  Supported versions, scope and how to report are in [SECURITY.md](SECURITY.md).
 
 ## Not done
 

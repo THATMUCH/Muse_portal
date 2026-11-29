@@ -1,7 +1,8 @@
 # Contributing
 
 Contributions are welcome: bug reports, fixes, translations, features and test reports from other
-Portal models.
+Portal models. A vulnerability is not a public issue: report it as described in
+[SECURITY.md](SECURITY.md).
 
 ## Getting started
 
@@ -52,6 +53,20 @@ will not be merged.
 - Hang up a video call on request: describe the shape of the `hatch.voice.realtime_event` messages
   from the app's content-free logs.
 - Make the video **background removal** cleaner at the edges.
+
+## Licences
+
+The project is [Apache License 2.0](LICENSE).
+
+The three limits below are a new project rule. They were not in this file before:
+
+- Do not add AGPL code.
+- A new dependency must be MIT, Apache or BSD, and needs an entry in [NOTICE](NOTICE).
+- A dual-licensed library is allowed when this project uses the MIT, Apache or BSD option.
+
+JNA, already a dependency, is Apache 2.0 or LGPL 2.1 and is used here under Apache 2.0
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Components already listed in [NOTICE](NOTICE)
+and THIRD_PARTY_NOTICES.md stay as recorded.
 
 ## Pull requests
 
