@@ -160,7 +160,12 @@ class KioskActivity : Activity(), ScreenPresenter {
             updateListening()
             panelsChanged()
         }
-        phone = CallPanel(this, root, onHangUp = { shown.close() }, onWakeFailed = { conversation.listenFromWake() }) {
+        phone = CallPanel(
+            this, root,
+            onHangUp = { shown.close() },
+            onWakeFailed = { conversation.listenFromWake() },
+            onCaptured = { conversation.sendCaptured(it) },
+        ) {
             conversation.covered = phone.isOpen
             updateListening()
             panelsChanged()

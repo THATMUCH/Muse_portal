@@ -100,7 +100,9 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
             videoAligned = true
             wakeMic?.align(WakeVideoPreRoll.MODE)
         }
+        wakeMic?.follow()
         val frame = wakeMic?.read() ?: return null
+        wakeMic.noteReleased()
         half = frame.copyOfRange(CAPTURE_BYTES, frame.size)
         return frame.copyOf(CAPTURE_BYTES)
     }

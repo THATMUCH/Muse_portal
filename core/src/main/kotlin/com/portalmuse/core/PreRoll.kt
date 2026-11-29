@@ -24,6 +24,9 @@ class PreRoll(
     @Volatile private var stopped = false
     @Volatile private var finished = false
     private var releasedAt = 0L
+    /** Chunks captured in this window are not handed out. `0` means the window is off. */
+    @Volatile private var skipFrom = 0L
+    @Volatile private var skipUntil = 0L
 
     private val worker = thread(name = "pre-roll", isDaemon = true) {
         try {
@@ -50,6 +53,8 @@ class PreRoll(
             val over = finished
             val frame = frames.pollFirst(20, TimeUnit.MILLISECONDS)
             if (frame != null) {
+                // A cue the video call marked, such as "your turn". Voice calls never mark one.
+                if (skipFrom > 0L && frame.atMillis >= skipFrom && frame.atMillis < skipUntil) continue
                 releasedAt = System.nanoTime()
                 return frame.pcm
             }
@@ -58,18 +63,32 @@ class PreRoll(
         return null
     }
 
+    /** How many chunks are waiting. */
+    fun pending(): Int = synchronized(gate) { frames.size }
+
     /**
-     * Drops queued chunks the predicate rejects. Called once, when the media path connects, before the first
-     * [read].
+     * Drops queued chunks the predicate rejects and returns the ones kept, in order. Called when the media
+     * path connects, before the first [read].
      */
-    fun retain(keep: (capturedAtMillis: Long) -> Boolean) {
+    fun retain(keep: (capturedAtMillis: Long) -> Boolean): List<ByteArray> {
+        val kept = mutableListOf<ByteArray>()
         synchronized(gate) {
             val queued = mutableListOf<Held>()
             frames.drainTo(queued)
             for (held in queued) {
-                if (keep(held.atMillis)) frames.offerLast(held)
+                if (keep(held.atMillis)) {
+                    frames.offerLast(held)
+                    kept.add(held.pcm)
+                }
             }
         }
+        return kept
+    }
+
+    /** From now on, [read] drops chunks captured from [fromMillis] inclusive to [untilMillis] exclusive. */
+    fun skip(fromMillis: Long, untilMillis: Long) {
+        skipFrom = fromMillis
+        skipUntil = untilMillis
     }
 
     /** Forgets the kept sound. Does not wait for the end of capture. */
@@ -118,6 +137,30 @@ object Upsampler {
             val before = sample(i)
             val after = sample(minOf(i + 1, count - 1))
             val value = before + (after - before) * (position % 3) / 3
+            output[2 * j] = value.toByte()
+            output[2 * j + 1] = (value shr 8).toByte()
+        }
+        return output
+    }
+
+    /**
+     * 24 kHz back to 16 kHz, so a captured utterance can travel as a voice note. The duration is unchanged.
+     */
+    fun to16k(input: ByteArray): ByteArray {
+        val count = input.size / 2
+        if (count == 0) return ByteArray(0)
+        fun sample(i: Int): Int {
+            val raw = (input[2 * i].toInt() and 0xff) or (input[2 * i + 1].toInt() shl 8)
+            return if (raw >= 32768) raw - 65536 else raw
+        }
+        val outCount = count * 2 / 3
+        val output = ByteArray(outCount * 2)
+        for (j in 0 until outCount) {
+            val scaled = j * 3
+            val i = scaled / 2
+            val before = sample(i)
+            val after = sample(minOf(i + 1, count - 1))
+            val value = before + (after - before) * (scaled % 2) / 2
             output[2 * j] = value.toByte()
             output[2 * j + 1] = (value shr 8).toByte()
         }
