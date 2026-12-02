@@ -25,13 +25,15 @@ object TileRequests {
             return
         }
         val app = context.applicationContext
-        val chat = MuseSession.chat(Settings(app).tilesSession()) ?: return
+        val settings = Settings(app)
+        val chat = MuseSession.chat(settings.tilesSession()) ?: return
         running = true
         // Never the words themselves.
         Log.i(TAG, "tiles asked")
         thread(name = "tiles") {
             try {
-                Log.i(TAG, "tiles request: ${chat.sendText(request).javaClass.simpleName}")
+                val result = chat.sendTextOrRenew(request) { MuseSession.chat(settings.renewTilesSession()) }
+                Log.i(TAG, "tiles request: ${result.javaClass.simpleName}")
             } catch (e: IOException) {
                 Log.w(TAG, "tiles request failed (${e.javaClass.simpleName})")
             } catch (e: RuntimeException) {
