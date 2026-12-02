@@ -52,11 +52,9 @@ object Proactive {
         thread(name = "proactive") {
             var done = false
             try {
-                var result = chat.sendText(REQUEST)
-                // A server without side chats: the main conversation, once.
-                if (result is ChatResult.Failed && result.status != null) {
-                    result = MuseSession.chat()?.sendText(REQUEST) ?: result
-                }
+                // Never the main conversation: a refused update must not land in what the user reads. A
+                // view-only conversation (409) gets one new separate conversation, then the next try waits.
+                val result = chat.sendTextOrRenew(REQUEST) { MuseSession.chat(settings.renewAmbientSession()) }
                 done = result is ChatResult.Answer
                 Log.i(TAG, "screen update: ${if (done) "done" else "failed"}")
             } catch (e: IOException) {
