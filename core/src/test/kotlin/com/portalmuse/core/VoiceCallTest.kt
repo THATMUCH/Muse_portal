@@ -201,11 +201,11 @@ class VoiceCallTest {
         )
         eventually("événements") { events.filterIsInstance<CallEvent.Heard>().size == 2 }
         assertEquals(CallEvent.Heard("i1", "quelle heure", false), events.filterIsInstance<CallEvent.Heard>().first())
-        assertTrue(CallEvent.Ignored("i1") in events)
+        assertTrue(CallEvent.Ignored("i1", false) in events)
         call.hangUp()
         result()
-        val line = logs.single { it.startsWith("speech dropped") }
-        assertTrue(line, "reason=side_speech" in line && "note" in line)
+        val line = logs.single { it.startsWith("ignored turn:") }
+        assertTrue(line, "reason=side_speech" in line && "note:string" in line)
         assertTrue(logs.any { it == "call event conversation.item.input_audio_transcription.completed" })
         assertTrue(logs.none { "privé" in it || "quelle heure" in it || "bonjour" in it })
     }
@@ -316,6 +316,18 @@ class VoiceCallTest {
         endCall()
         assertEquals(CallResult.Ended(CallEnd.DONE_HERE), result())
         assertTrue(CallEvent.Local(LocalRequest.Volume(VolumeRequest.Level(50))) in events)
+    }
+
+    @Test fun threeIgnoredTurnsHangUp() = with(Run()) {
+        connect()
+        server(
+            event("hatch.voice.input_suppressed").put("item_id", "a").put("reason", "noise"),
+            event("hatch.voice.input_suppressed").put("item_id", "b").put("reason", "noise"),
+            event("hatch.voice.input_suppressed").put("item_id", "c").put("reason", "background"),
+        )
+        endCall()
+        assertEquals(CallResult.Ended(CallEnd.NOT_CAUGHT), result())
+        assertTrue(logs.any { it.startsWith("ignored turn:") && "reason=background" in it && "consecutive=3" in it })
     }
 
     /** False alarm of the wake word: noise, but no request recognized. */

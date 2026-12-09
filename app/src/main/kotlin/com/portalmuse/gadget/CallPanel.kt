@@ -18,6 +18,7 @@ import com.portalmuse.core.CallEnd
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
+import com.portalmuse.core.CallTurnPolicy
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
 import com.portalmuse.core.capturedAudioDecision
@@ -307,7 +308,7 @@ class CallPanel(
             is CallEvent.Words -> museSays(event)
             is CallEvent.Heard -> userSays(event)
             is CallEvent.Ignored -> {
-                videoLabel.text = tr("$name\nI did not catch that", "$name\nJe n'ai pas compris")
+                if (event.announce) videoLabel.text = tr("$name\nI did not catch that", "$name\nJe n'ai pas compris")
                 ignored(event)
             }
             is CallEvent.Local -> Unit
@@ -332,7 +333,7 @@ class CallPanel(
                 cue(if (event.speaking) CueView.State.SPEAKING else CueView.State.LISTENING)
                 if (!event.speaking) sound(Chime::yourTurn)
             }
-            is CallEvent.Ignored -> {
+            is CallEvent.Ignored -> if (event.announce) {
                 cue(CueView.State.LOST)
                 // Not again and again: a noisy room is often not understood.
                 val now = SystemClock.elapsedRealtime()
@@ -454,8 +455,10 @@ class CallPanel(
             // Already carried out; the call is ending.
             is CallEvent.Local -> Unit
             is CallEvent.Ignored -> {
-                avatar.state = AvatarView.State.IDLE
-                status.text = tr("Not taken as addressed to $name", "Phrase non prise comme adressée à $name")
+                if (event.announce) {
+                    avatar.state = AvatarView.State.IDLE
+                    status.text = tr("Not taken as addressed to $name", "Phrase non prise comme adressée à $name")
+                }
                 ignored(event)
             }
         }
@@ -485,31 +488,38 @@ class CallPanel(
             wakeCall, settings.voiceNoteFallback, hadSpeechWhileConnecting = captured != null, suppressed, end,
         )
         audio.skipReason?.let { Trace.info(it) }
+        // Open the voice note before closing the call. Closing first leaves both panels shut, and the wake
+        // word starts in that gap: it can hear the reply and the next call then stops the playback.
         if (captured != null && audio.upload) {
-            close()
             onCaptured(captured)
+            close()
             return
         }
         if (openVoiceNoteAfterWake(
             wakeCall, settings.voiceNoteFallback, outcome is MuseCall.Outcome.Unreachable, end, failure,
         )) {
-            close()
             onWakeFailed()
+            close()
             return
         }
-        // Hung up, woken without a request, or something the device did itself: nothing to read.
-        if (end == CallEnd.HUNG_UP || end == CallEnd.NOTHING_ASKED || end == CallEnd.DONE_HERE) return close()
+        // Hung up, woken without a request, noise, or something the device did itself: nothing to read.
+        if (end == CallEnd.HUNG_UP || end == CallEnd.NOTHING_ASKED || end == CallEnd.NOT_CAUGHT ||
+            end == CallEnd.DONE_HERE
+        ) return close()
         if (videoCall && end == null) {
-            // Video could not be set up: the same call carries on by voice. What was said after "Hey Muse" is
-            // then lost.
-            val repeat = wakeCall
-            showVideo(false)
-            open(video = false)
-            status.text = tr(
-                "Video unavailable, voice call…",
-                "Vidéo indisponible, appel vocal…",
-            ) + if (repeat) tr(" Say your question again.", " Redites votre question.") else ""
-            return
+            val http = (result as? CallResult.Failed)?.status
+                ?: (outcome as? MuseCall.Outcome.Unreachable)?.status
+            Trace.note(CallTurnPolicy.videoFallbackLog(wakeCall, http))
+            // A wake-opened call stays one request. Only a call opened from the screen continues by voice.
+            if (CallTurnPolicy.continueByVoice(wakeCall)) {
+                showVideo(false)
+                open(video = false)
+                status.text = tr(
+                    "Video unavailable, voice call…",
+                    "Vidéo indisponible, appel vocal…",
+                )
+                return
+            }
         }
         stopped(describe(outcome), if (end != null) AFTER_END_MS else AFTER_FAILURE_MS)
     }
@@ -548,7 +558,14 @@ class CallPanel(
                     "Call ended after 30 seconds of silence.",
                     "Appel terminé après 30 secondes sans échange.",
                 )
-                CallEnd.TOO_LONG -> tr("Call ended: 5 minutes at most.", "Appel terminé : 5 minutes au maximum.")
+                CallEnd.TOO_LONG -> if (wakeCall) tr(
+                    "Call ended: 2 minutes at most.",
+                    "Appel terminé : 2 minutes au maximum.",
+                ) else tr("Call ended: 5 minutes at most.", "Appel terminé : 5 minutes au maximum.")
+                CallEnd.NOT_CAUGHT -> tr(
+                    "Call ended: the room was not understood.",
+                    "Appel terminé : la pièce n'a pas été comprise.",
+                )
                 CallEnd.GOODBYE -> tr("Goodbye.", "Au revoir.")
                 CallEnd.DONE_HERE -> tr("Done.", "C'est fait.")
                 CallEnd.NOTHING_ASKED -> tr(
