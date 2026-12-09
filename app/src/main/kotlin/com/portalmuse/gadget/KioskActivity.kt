@@ -84,6 +84,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     private lateinit var shown: ScreenOverlay
     private lateinit var photoFrame: PhotoFrame
     private lateinit var dimmer: NightDimmer
+    private lateinit var roomLight: RoomLight
     private lateinit var questions: QuestionPanel
     private lateinit var photos: PhotoPanel
     private lateinit var apps: AppPanel
@@ -146,6 +147,7 @@ class KioskActivity : Activity(), ScreenPresenter {
                 loadDashboard()
             },
             onDiagnostics = { diagnostics.open() },
+            onBrightnessChanged = { if (::roomLight.isInitialized) roomLight.applySettings() },
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this)
@@ -181,7 +183,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
         apps = AppPanel(this, root) { panelsChanged() }
         photoFrame = PhotoFrame(this, root)
-        dimmer = NightDimmer(this, root)
+        dimmer = NightDimmer(this, root) { if (::roomLight.isInitialized) roomLight.onDimmed() }
+        roomLight = RoomLight(this, settings, dimmer, ::showThemeOnHome)
         // A question and the banners go above everything, even at night.
         photos = PhotoPanel(this, root) {
             updateListening()
@@ -241,7 +244,10 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     private fun showThemeOnHome() {
         if (!::web.isInitialized || web.url != Settings.WELCOME_URL) return
-        val theme = settings.theme
+        // In a dark room the black theme is drawn on the home page only. Panels keep the colours they were
+        // built with: rebuilding them would interrupt a call.
+        val theme = if (::roomLight.isInitialized) roomLight.displayedTheme() else settings.theme
+        Ui.apply(theme)
         val colors = JSONObject().put("surface", theme.surface).put("accent", theme.accent)
             .put("clock", theme.clock).put("muted", theme.muted).put("scale", settings.textSize.scale.toDouble())
         web.evaluateJavascript("window.setTheme && window.setTheme($colors)", null)
@@ -302,6 +308,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         showCountdownsOnHome()
         showLightsOnHome()
         ticker.run()
+        if (::roomLight.isInitialized) roomLight.start()
     }
 
     override fun onPause() {
@@ -309,6 +316,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         resumed = false
         ScreenBridge.presenter = null
         handler.removeCallbacks(ticker)
+        if (::roomLight.isInitialized) roomLight.stop()
         updateListening()
         web.onPause()
         super.onPause()

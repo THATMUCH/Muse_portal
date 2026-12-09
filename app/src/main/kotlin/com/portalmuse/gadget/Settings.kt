@@ -1,6 +1,8 @@
 package com.portalmuse.gadget
 
 import android.content.Context
+import com.portalmuse.core.AmbientBrightness
+import com.portalmuse.core.AmbientSettings
 import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Identity
@@ -236,6 +238,27 @@ class Settings(context: Context) {
             .apply()
         next
     }
+
+    /**
+     * Backlight that follows the room. Applied only when a light sensor exists; without one the menu hides
+     * this and the window is left alone. Automatic is the starting point, with a darker or brighter shift.
+     */
+    var roomLight: AmbientSettings
+        get() = AmbientSettings(
+            automatic = prefs.getBoolean("light_auto", true),
+            offset = prefs.getInt("light_offset", 0),
+            darkTheme = prefs.getBoolean("light_dark", false),
+        )
+        set(value) {
+            prefs.edit()
+                .putBoolean("light_auto", value.automatic)
+                .putInt(
+                    "light_offset",
+                    value.offset.coerceIn(AmbientBrightness.OFFSET_MIN, AmbientBrightness.OFFSET_MAX),
+                )
+                .putBoolean("light_dark", value.darkTheme)
+                .apply()
+        }
 
     /** The Portal's Bluetooth name before pairing, to restore afterwards. */
     var savedBluetoothName: String?
