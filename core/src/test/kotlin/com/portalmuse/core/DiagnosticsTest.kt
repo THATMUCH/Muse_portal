@@ -54,6 +54,7 @@ class DiagnosticsTest {
         assertEquals("session: connected", DiagFormat.session(ConnectionState.Connected))
         assertEquals("session: waiting 1 s (connexion coupée)", DiagFormat.session(ConnectionState.Waiting(1_000, "connexion coupée")))
         assertEquals("wake: heard", DiagFormat.wake())
+        assertEquals("wake: refused, no face", DiagFormat.wakeRefused())
         assertEquals("recorder: started", DiagFormat.recorder("started"))
         assertEquals("recorder: stopped", DiagFormat.recorder("stopped"))
         assertEquals("recorder: Failed", DiagFormat.recorderResult("Failed", null, null))
