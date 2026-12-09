@@ -11,12 +11,24 @@ import java.util.Locale
 private const val RATE = 16_000
 /** How long after a first guess the recognizer is asked to settle it. */
 private const val SETTLE_SAMPLES = RATE / 2
-/** Below this, a word of the phrase was more likely something else. */
-private const val MIN_CONFIDENCE = 0.55
+/** Used when Vosk gives no start time: a short word, so the clip still covers the phrase. */
+private const val ESTIMATED_WORD_SECONDS = 0.40
 
 object WakePhrase {
     private const val MAX_CHARS = 40
     private val WORD = Regex("\\p{L}+(?:['-]\\p{L}+)*'?")
+
+    /**
+     * Lowest Vosk per-word confidence that may wake. A word at this value counts.
+     * 0.55, applied to the phrase anywhere inside a longer utterance, woke during ordinary speech.
+     * Pass another value to [decide] to retune without changing call sites.
+     */
+    const val MIN_WORD_CONFIDENCE = 0.80
+
+    const val NOT_EXACT = "not-exact"
+    const val LOW_CONFIDENCE = "low-confidence"
+    const val NOT_CONSECUTIVE = "not-consecutive"
+    const val NO_TIMING = "no-timing"
 
     /**
      * Frequent words, by language of the model. Offered to the recognizer beside the phrase so that ordinary talk
@@ -63,21 +75,83 @@ object WakePhrase {
     }
 
     /**
-     * Where the phrase ends, in seconds, in a settled answer that has it with enough confidence in each of its
-     * words; `null` otherwise.
+     * Where the phrase ends, in seconds, when [decide] accepts the final result; `null` when it does not wake.
      */
-    fun settled(answer: String, phrase: String): Double? {
-        val words = parse(answer)?.optJSONArray("result") ?: return null
-        val said = (0 until words.length()).map { words.optJSONObject(it) ?: return null }
-        val wanted = phrase.split(' ')
-        for (start in 0..said.size - wanted.size) {
-            val run = said.subList(start, start + wanted.size)
-            if (run.indices.all { run[it].optString("word") == wanted[it] && run[it].optDouble("conf") >= MIN_CONFIDENCE }) {
-                return run.last().optDouble("end").takeIf { !it.isNaN() }
+    fun settled(answer: String, phrase: String, minConfidence: Double = MIN_WORD_CONFIDENCE): Double? =
+        (decide(answer, phrase, minConfidence) as? WakeDecision.Accepted)?.endSeconds
+
+    /**
+     * Whether a final Vosk result (the `result` array from `setWords(true)`, not a partial) may wake.
+     * It wakes only when that result's words are exactly [phrase], in order, and each word's confidence
+     * is at least [minConfidence]. A longer utterance that merely contains the words is a near-match:
+     * it does not wake, and it is returned so the scores can be logged. `null` when this answer is not
+     * about the phrase (a partial, silence, or unrelated words).
+     */
+    fun decide(answer: String, phrase: String, minConfidence: Double = MIN_WORD_CONFIDENCE): WakeDecision? {
+        val wanted = phrase.split(' ').filter { it.isNotEmpty() }
+        if (wanted.isEmpty()) return null
+        val array = parse(answer)?.optJSONArray("result") ?: return null
+        val said = (0 until array.length()).map { array.optJSONObject(it) ?: return null }
+        val run = consecutive(said, wanted)
+        if (run != null) {
+            val hits = wordHits(wanted, run)
+            if (said.size != wanted.size) return reject(phrase, hits, minConfidence, NOT_EXACT)
+            if (hits.any { it.confidence.isNaN() || it.confidence < minConfidence }) {
+                return reject(phrase, hits, minConfidence, LOW_CONFIDENCE)
             }
+            val end = run.last().optDouble("end")
+            if (end.isNaN()) return reject(phrase, hits, minConfidence, NO_TIMING)
+            val startRaw = run.first().let { word ->
+                if (word.has("start") && !word.isNull("start")) word.optDouble("start") else Double.NaN
+            }
+            val start = if (startRaw.isFinite() && startRaw <= end) startRaw
+            else (end - wanted.size * ESTIMATED_WORD_SECONDS).coerceAtLeast(0.0)
+            return WakeDecision.Accepted(phrase, hits, minConfidence, end, start)
+        }
+        val scattered = wanted.map { word ->
+            said.filter { it.optString("word") == word }.maxByOrNull { heard ->
+                val score = confidence(heard)
+                if (score.isFinite()) score else Double.NEGATIVE_INFINITY
+            }
+        }
+        if (scattered.all { it != null }) {
+            val hits = wanted.zip(scattered).map { (word, obj) -> WakeWordHit(word, confidence(obj!!)) }
+            return reject(phrase, hits, minConfidence, NOT_CONSECUTIVE)
         }
         return null
     }
+
+    /** Phrase and per-word confidences only. Other recognized words are left out: a log carries no transcript. */
+    fun logLine(decision: WakeDecision): String {
+        val scores = decision.hits.joinToString(" ") { hit ->
+            val score = if (hit.confidence.isNaN()) "missing" else "%.2f".format(Locale.US, hit.confidence)
+            "${hit.word}=$score"
+        }
+        val bar = "%.2f".format(Locale.US, decision.minConfidence)
+        val outcome = when (decision) {
+            is WakeDecision.Accepted -> "accepted"
+            is WakeDecision.Rejected -> "rejected ${decision.reason}"
+        }
+        return "wake: “${decision.phrase}” $outcome conf $scores threshold $bar"
+    }
+
+    private fun consecutive(said: List<JSONObject>, wanted: List<String>): List<JSONObject>? {
+        if (said.size < wanted.size) return null
+        for (start in 0..said.size - wanted.size) {
+            val run = said.subList(start, start + wanted.size)
+            if (wanted.indices.all { run[it].optString("word") == wanted[it] }) return run
+        }
+        return null
+    }
+
+    private fun wordHits(wanted: List<String>, run: List<JSONObject>) =
+        wanted.indices.map { WakeWordHit(wanted[it], confidence(run[it])) }
+
+    private fun confidence(word: JSONObject): Double =
+        if (word.has("conf") && !word.isNull("conf")) word.optDouble("conf") else Double.NaN
+
+    private fun reject(phrase: String, hits: List<WakeWordHit>, minConfidence: Double, reason: String) =
+        WakeDecision.Rejected(phrase, hits, minConfidence, reason)
 
     /**
      * The words of [phrase] the model does not know. [symbols]: the file of the model holding its words, each
@@ -122,21 +196,66 @@ interface SpeechRecognizer : AutoCloseable {
     override fun close()
 }
 
+/** One word of the wake phrase, with the confidence Vosk reported for it. */
+data class WakeWordHit(val word: String, val confidence: Double)
+
 /**
- * Spots [phrase] in a stream of sound. A first guess is not enough: half a second later the recognizer is asked
- * to settle it, which turns down most mistakes without waiting for the end of the sentence.
+ * A final recognition judged against the wake phrase. [hits] are the phrase's own words, never the rest of
+ * what was heard.
  */
-class PhraseSpotter(private val phrase: String, private val create: () -> SpeechRecognizer) : AutoCloseable {
+sealed class WakeDecision {
+    abstract val phrase: String
+    abstract val hits: List<WakeWordHit>
+    abstract val minConfidence: Double
+
+    data class Accepted(
+        override val phrase: String,
+        override val hits: List<WakeWordHit>,
+        override val minConfidence: Double,
+        val endSeconds: Double,
+        /** Where the first word starts, in seconds. Estimated when Vosk omitted it. */
+        val startSeconds: Double,
+    ) : WakeDecision()
+
+    data class Rejected(
+        override val phrase: String,
+        override val hits: List<WakeWordHit>,
+        override val minConfidence: Double,
+        val reason: String,
+    ) : WakeDecision()
+}
+
+/**
+ * Spots [phrase] in a stream of sound. A partial guess is not enough: half a second later the recognizer is
+ * asked to settle it. Only that final result, or a result that already ended an utterance, can wake, and only
+ * when it is exactly the phrase at [minConfidence] or better. Near-matches are reported and do not wake.
+ * When [verify] is on, that accept still has to be confirmed by [verifier] before a call opens. With the
+ * check off, [verifier] is not called.
+ */
+class PhraseSpotter(
+    private val phrase: String,
+    private val minConfidence: Double = WakePhrase.MIN_WORD_CONFIDENCE,
+    private val onDecision: (WakeDecision) -> Unit = {},
+    private val verifier: WakeVerifier? = null,
+    private val verify: Boolean = verifier != null,
+    private val verifyThreshold: Float = WakeVerification.DEFAULT_THRESHOLD,
+    private val onVerify: (String) -> Unit = {},
+    /** Logged when [verify] is on and [verifier] is null. */
+    private val verifyUnavailable: String = WakeVerification.MODEL_MISSING,
+    private val create: () -> SpeechRecognizer,
+) : AutoCloseable {
     private var recognizer = create()
     /** Samples given to the current recognizer. */
     private var fed = 0
     private var settleAt: Int? = null
+    private val window = SampleWindow(WakeVerification.CLIP_CAPACITY)
 
     /**
      * `null` while the phrase is not heard; otherwise the number of samples that followed it, up to the last one
      * given.
      */
     fun feed(samples: ShortArray, count: Int): Int? {
+        if (verify) window.add(samples, count)
         fed += count
         if (recognizer.accept(samples, count)) {
             settleAt = null
@@ -153,11 +272,47 @@ class PhraseSpotter(private val phrase: String, private val create: () -> Speech
         recognizer = create()
         fed = 0
         settleAt = null
+        window.clear()
         return tail
     }
 
-    private fun after(answer: String): Int? =
-        WakePhrase.settled(answer, phrase)?.let { end -> (fed - (end * RATE).toInt()).coerceIn(0, fed) }
+    private fun after(answer: String): Int? {
+        val decision = WakePhrase.decide(answer, phrase, minConfidence) ?: return null
+        onDecision(decision)
+        val accepted = decision as? WakeDecision.Accepted ?: return null
+        if (verify && !confirm(accepted)) return null
+        return (fed - (accepted.endSeconds * RATE).toInt()).coerceIn(0, fed)
+    }
 
-    override fun close() = recognizer.close()
+    /** False closes the call. The log is the score, or a reason, and never the samples. */
+    private fun confirm(accepted: WakeDecision.Accepted): Boolean {
+        val stage = verifier
+        if (stage == null) {
+            onVerify(WakeVerification.rejectedLine(phrase, verifyUnavailable))
+            return false
+        }
+        val range = WakeVerification.bounds(accepted.startSeconds, accepted.endSeconds)
+        val clip = range?.let { window.copy(it.first, it.last + 1) }
+        if (clip == null) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.CLIP_MISSING))
+            return false
+        }
+        val score = try {
+            stage.score(clip)
+        } catch (e: RuntimeException) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.MODEL_FAILED))
+            return false
+        }
+        if (!score.isFinite()) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.MODEL_FAILED))
+            return false
+        }
+        onVerify(WakeVerification.scoreLine(phrase, score, verifyThreshold))
+        return WakeVerification.confirmed(score, verifyThreshold)
+    }
+
+    override fun close() {
+        recognizer.close()
+        verifier?.close()
+    }
 }
