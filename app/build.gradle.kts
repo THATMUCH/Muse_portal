@@ -13,7 +13,7 @@ android {
         // Meta's "portal" skill recommends 29, the version of the Portal 10".
         targetSdk = 29
         // Raise it for each release: it is how the app knows a newer one. See tools/release.sh.
-        versionCode = 34
+        versionCode = 42
         versionName = "1.0.0"
         // Where the app looks for its updates. A fork builds with -PupdateRepository=owner/name.
         val updates = providers.gradleProperty("updateRepository").getOrElse("ThatMuch/Muse_portal")
