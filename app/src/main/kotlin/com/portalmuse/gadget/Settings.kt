@@ -5,6 +5,7 @@ import com.portalmuse.core.AmbientBrightness
 import com.portalmuse.core.AmbientSettings
 import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
+import com.portalmuse.core.WakeVerification
 import com.portalmuse.core.Identity
 import com.portalmuse.core.NightSettings
 import com.portalmuse.core.QuietHours
@@ -54,6 +55,19 @@ class Settings(context: Context) {
     var wakePhrase: String?
         get() = prefs.getString("wake_phrase", null)
         set(value) = prefs.edit().putString("wake_phrase", value).apply()
+
+    /**
+     * After Vosk accepts a phrase of your own, a trained model must agree. Off until chosen, so Vosk alone
+     * still decides. "Hey Muse" does not use this.
+     */
+    var wakeVerify: Boolean
+        get() = prefs.getBoolean("wake_verify", false)
+        set(value) = prefs.edit().putBoolean("wake_verify", value).apply()
+
+    /** Probability the trained model must reach. Kept inside the range the check allows. */
+    var wakeVerifyThreshold: Float
+        get() = WakeVerification.threshold(prefs.getFloat("wake_verify_threshold", WakeVerification.DEFAULT_THRESHOLD))
+        set(value) = prefs.edit().putFloat("wake_verify_threshold", WakeVerification.threshold(value)).apply()
 
     /** The words that wake the device, as written on screen. */
     val wakeName: String

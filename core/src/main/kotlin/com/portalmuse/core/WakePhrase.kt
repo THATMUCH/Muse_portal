@@ -11,6 +11,8 @@ import java.util.Locale
 private const val RATE = 16_000
 /** How long after a first guess the recognizer is asked to settle it. */
 private const val SETTLE_SAMPLES = RATE / 2
+/** Used when Vosk gives no start time: a short word, so the clip still covers the phrase. */
+private const val ESTIMATED_WORD_SECONDS = 0.40
 
 object WakePhrase {
     private const val MAX_CHARS = 40
@@ -99,7 +101,12 @@ object WakePhrase {
             }
             val end = run.last().optDouble("end")
             if (end.isNaN()) return reject(phrase, hits, minConfidence, NO_TIMING)
-            return WakeDecision.Accepted(phrase, hits, minConfidence, end)
+            val startRaw = run.first().let { word ->
+                if (word.has("start") && !word.isNull("start")) word.optDouble("start") else Double.NaN
+            }
+            val start = if (startRaw.isFinite() && startRaw <= end) startRaw
+            else (end - wanted.size * ESTIMATED_WORD_SECONDS).coerceAtLeast(0.0)
+            return WakeDecision.Accepted(phrase, hits, minConfidence, end, start)
         }
         val scattered = wanted.map { word ->
             said.filter { it.optString("word") == word }.maxByOrNull { heard ->
@@ -206,6 +213,8 @@ sealed class WakeDecision {
         override val hits: List<WakeWordHit>,
         override val minConfidence: Double,
         val endSeconds: Double,
+        /** Where the first word starts, in seconds. Estimated when Vosk omitted it. */
+        val startSeconds: Double,
     ) : WakeDecision()
 
     data class Rejected(
@@ -220,23 +229,33 @@ sealed class WakeDecision {
  * Spots [phrase] in a stream of sound. A partial guess is not enough: half a second later the recognizer is
  * asked to settle it. Only that final result, or a result that already ended an utterance, can wake, and only
  * when it is exactly the phrase at [minConfidence] or better. Near-matches are reported and do not wake.
+ * When [verify] is on, that accept still has to be confirmed by [verifier] before a call opens. With the
+ * check off, [verifier] is not called.
  */
 class PhraseSpotter(
     private val phrase: String,
     private val minConfidence: Double = WakePhrase.MIN_WORD_CONFIDENCE,
     private val onDecision: (WakeDecision) -> Unit = {},
+    private val verifier: WakeVerifier? = null,
+    private val verify: Boolean = verifier != null,
+    private val verifyThreshold: Float = WakeVerification.DEFAULT_THRESHOLD,
+    private val onVerify: (String) -> Unit = {},
+    /** Logged when [verify] is on and [verifier] is null. */
+    private val verifyUnavailable: String = WakeVerification.MODEL_MISSING,
     private val create: () -> SpeechRecognizer,
 ) : AutoCloseable {
     private var recognizer = create()
     /** Samples given to the current recognizer. */
     private var fed = 0
     private var settleAt: Int? = null
+    private val window = SampleWindow(WakeVerification.CLIP_CAPACITY)
 
     /**
      * `null` while the phrase is not heard; otherwise the number of samples that followed it, up to the last one
      * given.
      */
     fun feed(samples: ShortArray, count: Int): Int? {
+        if (verify) window.add(samples, count)
         fed += count
         if (recognizer.accept(samples, count)) {
             settleAt = null
@@ -253,6 +272,7 @@ class PhraseSpotter(
         recognizer = create()
         fed = 0
         settleAt = null
+        window.clear()
         return tail
     }
 
@@ -260,8 +280,39 @@ class PhraseSpotter(
         val decision = WakePhrase.decide(answer, phrase, minConfidence) ?: return null
         onDecision(decision)
         val accepted = decision as? WakeDecision.Accepted ?: return null
+        if (verify && !confirm(accepted)) return null
         return (fed - (accepted.endSeconds * RATE).toInt()).coerceIn(0, fed)
     }
 
-    override fun close() = recognizer.close()
+    /** False closes the call. The log is the score, or a reason, and never the samples. */
+    private fun confirm(accepted: WakeDecision.Accepted): Boolean {
+        val stage = verifier
+        if (stage == null) {
+            onVerify(WakeVerification.rejectedLine(phrase, verifyUnavailable))
+            return false
+        }
+        val range = WakeVerification.bounds(accepted.startSeconds, accepted.endSeconds)
+        val clip = range?.let { window.copy(it.first, it.last + 1) }
+        if (clip == null) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.CLIP_MISSING))
+            return false
+        }
+        val score = try {
+            stage.score(clip)
+        } catch (e: RuntimeException) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.MODEL_FAILED))
+            return false
+        }
+        if (!score.isFinite()) {
+            onVerify(WakeVerification.rejectedLine(phrase, WakeVerification.MODEL_FAILED))
+            return false
+        }
+        onVerify(WakeVerification.scoreLine(phrase, score, verifyThreshold))
+        return WakeVerification.confirmed(score, verifyThreshold)
+    }
+
+    override fun close() {
+        recognizer.close()
+        verifier?.close()
+    }
 }

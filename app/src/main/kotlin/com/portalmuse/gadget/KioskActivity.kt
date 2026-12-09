@@ -387,7 +387,10 @@ class KioskActivity : Activity(), ScreenPresenter {
             val sensitivity = settings.wakeSensitivity
             val detector: () -> WakeDetector? =
                 if (phrase == null) ({ WakeWordEngine.create(sensitivity) })
-                else ({ PhraseWake.detector(applicationContext, phrase) })
+                else ({
+                    val verify = if (settings.wakeVerify) settings.wakeVerifyThreshold else null
+                    PhraseWake.detector(applicationContext, phrase, verify)
+                })
             val name = if (phrase == null) "Hey Muse" else settings.wakeName
             listener = WakeListener(detector, name, ::woken, ::listeningFailed).also { it.start() }
         } else if (!wanted) {
