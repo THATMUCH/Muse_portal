@@ -103,6 +103,7 @@ class VideoCall(
     private val lights: () -> Surroundings = { Surroundings() },
 ) {
     private val callId = UUID.randomUUID().toString()
+    private val turns = CallTurnPolicy()
     @Volatile private var hungUp = false
     @Volatile private var ended = false
     @Volatile private var playingUntil = 0L
@@ -128,7 +129,7 @@ class VideoCall(
 
     /** There is something new to read on screen: the silence before hanging up starts again. */
     fun postponeIdle() {
-        if (activity != 0L) activity = clock()
+        if (activity != 0L) activity = turns.commit(clock())
     }
 
     /** The device is about to make a sound of its own: it must not be sent as the person's. */
@@ -151,6 +152,7 @@ class VideoCall(
             val session = start { admitted = true }
             if (hungUp) return CallResult.Ended(CallEnd.HUNG_UP)
             activity = clock()
+            turns.start(activity)
             onEvent(CallEvent.Connected)
             workers += thread(name = "video-microphone") { sendLoop(session) }
             workers += thread(name = "video-speaker") { playLoop() }
@@ -267,6 +269,8 @@ class VideoCall(
                 else if (level >= AUDIBLE_RMS) {
                     micAudible++
                     spokeAt = clock()
+                    // 20 ms at 48 kHz. Only a sustained stretch may be announced as not understood.
+                    turns.loud(20)
                 }
                 micPeak = maxOf(micPeak, level)
                 val packets = audio.encode(if (gated) silence else pcm)
@@ -297,7 +301,7 @@ class VideoCall(
                             playingUntil = clock() + pcm.size / 96 + SETTLE_MS
                             loud.addLast(clock())
                             while (loud.isNotEmpty() && clock() - loud.first() > SUSTAINED_MS) loud.removeFirst()
-                            if (loud.size >= SUSTAINED) activity = clock()
+                            if (loud.size >= SUSTAINED) activity = turns.commit(clock())
                         }
                         // After a request the device handled, the call is ending: the reply is not started.
                         if (!doneHere) audio.play(pcm)
@@ -323,6 +327,7 @@ class VideoCall(
             val now = clock()
             if (hungUp) return CallEnd.HUNG_UP
             if (doneHere) return CallEnd.DONE_HERE
+            if (turns.shouldHangUp()) return CallEnd.NOT_CAUGHT
             if (session.lost || now - session.lastMediaAt > mediaTimeoutMillis) {
                 // Muse hanging up cuts its media; without any packet at all, it is the connection.
                 if (session.stats.audioPackets + session.stats.videoFrames > 0) return CallEnd.REMOTE_END
@@ -346,7 +351,10 @@ class VideoCall(
             }
             val quiet = now - activity
             val starting = spokeAt != 0L && now - spokeAt < VOICE_GRACE_MS && quiet < idleTimeoutMillis + MAX_GRACE_MS
-            if (now >= playingUntil && quiet >= idleTimeoutMillis && !starting) return CallEnd.IDLE
+            // An open sentence may bridge the hang-up once. Noise that follows does not move [activity].
+            if (now >= playingUntil && quiet >= idleTimeoutMillis && !starting && !turns.holding(now)) {
+                return CallEnd.IDLE
+            }
             Thread.sleep(100)
         }
     }
@@ -414,18 +422,31 @@ class VideoCall(
         val here = ours || spokeAt != 0L && clock() - spokeAt < OWN_SPEECH_MS
         for (item in VoiceEvents.objects(event)) {
             val type = item.opt("type")
+            var announceIgnored = false
             if (type is String && type in TURN_STEPS) {
-                if (type == SPEECH_STARTED) speechStarted = true
-                if (type == "hatch.voice.input_suppressed") speechSuppressed = true
+                if (type == SPEECH_STARTED) {
+                    speechStarted = true
+                    // Not activity: a turn Muse then drops must not restart the idle hang-up.
+                    turns.speechStarted(clock())
+                }
+                if (type == "hatch.voice.input_suppressed") {
+                    val decision = turns.suppressed()
+                    activity = decision.activityAt
+                    speechSuppressed = true
+                    announceIgnored = decision.announce
+                    // Outside the capped turn log: every ignored turn keeps its reason.
+                    log(
+                        "ignored turn: ${CallTurnPolicy.describeSuppressed(item)} " +
+                            "consecutive=${decision.consecutive}",
+                    )
+                }
                 // The reason code only. A note or a transcript is never part of the line.
                 val reason = (item.opt("reason") as? String)?.takeIf { REASON.matches(it) }
                 val extra = if (type == "hatch.voice.input_suppressed" && reason != null) " reason=$reason" else ""
                 step("$type$extra${if (ours) "" else " (not marked as this call)"}")
             }
-            // Someone speaking in this call is not a silence, even before Muse answers.
-            if (ours && (type == SPEECH_STARTED || type == HEARD)) activity = clock()
             // Written on screen only for this call: another one may be going on, on the phone.
-            if (ours) caption(item)
+            if (ours) caption(item, announceIgnored)
             if (here && item.opt("type") == HEARD) (item.opt("transcript") as? String)?.let(::local)
             val stop = item.opt("type") == "session_control" &&
                 (item.opt("name") as? String)?.trim().equals("stop", ignoreCase = true)
@@ -460,7 +481,7 @@ class VideoCall(
     private val captioned = HashSet<String>()
 
     /** What is being said, for the screen: never logged. */
-    private fun caption(event: JSONObject) {
+    private fun caption(event: JSONObject, announceIgnored: Boolean) {
         val type = event.opt("type") as? String ?: return
         fun text(field: String) =
             (event.opt(field) as? String)?.takeIf { it.isNotEmpty() && it.length <= MAX_CAPTION_CHARS }
@@ -469,7 +490,7 @@ class VideoCall(
             "conversation.item.input_audio_transcription.delta" ->
                 item?.let { id -> text("delta")?.let { CallEvent.Heard(id, it, false) } }
             HEARD -> item?.let { id -> text("transcript")?.let { CallEvent.Heard(id, it, true) } }
-            "hatch.voice.input_suppressed" -> item?.let { CallEvent.Ignored(it) }
+            "hatch.voice.input_suppressed" -> item?.let { CallEvent.Ignored(it, announceIgnored) }
             "response.output_audio_transcript.delta" -> text("delta")?.let { CallEvent.Words(it, false) }
             "response.output_audio_transcript.done" -> text("transcript")?.let { CallEvent.Words(it, true) }
             else -> null
