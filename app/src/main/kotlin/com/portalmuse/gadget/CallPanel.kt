@@ -52,6 +52,10 @@ class CallPanel(
     private val onCaptured: (ByteArray) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
+    /** Closes the presence camera before a video call. The call itself sends no picture from the Portal. */
+    var onNeedCamera: () -> Unit = {}
+    var onFreeCamera: () -> Unit = {}
+
     private val main = Handler(Looper.getMainLooper())
     private val settings = Settings(activity)
     private var call: MuseCall? = null
@@ -195,6 +199,8 @@ class CallPanel(
 
     /** Opens the screen and calls. [wakeMic]: opened by voice, the microphone is already capturing. */
     fun open(wakeMic: WakeMic? = null, video: Boolean = settings.videoCalls) {
+        val takeCamera = video && call == null
+        if (takeCamera) onNeedCamera()
         wakeCall = wakeMic != null
         main.removeCallbacks(autoClose)
         panel.visibility = View.VISIBLE
@@ -216,6 +222,7 @@ class CallPanel(
         exchange = TileExchange()
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wakeMic?.close()
+            if (takeCamera) onFreeCamera()
             Trace.error(DiagFormat.microphone(false))
             stopped(tr(
                 "Allow the microphone to make calls.",
@@ -226,6 +233,7 @@ class CallPanel(
         }
         if (call != null) {
             wakeMic?.close()
+            if (takeCamera) onFreeCamera()
             return
         }
         Trace.info(DiagFormat.microphone(true))
@@ -263,6 +271,7 @@ class CallPanel(
 
     /** Hangs up if there is a call, then closes. */
     fun close() {
+        val releaseCamera = videoCall
         call?.let {
             releasing = it
             call = null
@@ -279,6 +288,8 @@ class CallPanel(
         showVideo(false)
         panel.visibility = View.GONE
         avatar.active = false
+        if (releaseCamera) onFreeCamera()
+        videoCall = false
         onVisibility()
     }
 

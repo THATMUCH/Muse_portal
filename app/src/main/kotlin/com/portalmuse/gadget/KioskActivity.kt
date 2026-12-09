@@ -45,7 +45,10 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.portalmuse.core.AskResult
+import com.portalmuse.core.CameraTurn
+import com.portalmuse.core.CameraUser
 import com.portalmuse.core.DiagFormat
+import com.portalmuse.core.FaceSight
 import com.portalmuse.core.QuickAction
 import com.portalmuse.core.QuickListen
 import com.portalmuse.core.QuickListenEvent
@@ -53,7 +56,11 @@ import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.LoadedPicture
 import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
+import com.portalmuse.core.PresenceConfig
+import com.portalmuse.core.PresenceWatch
 import com.portalmuse.core.Question
+import com.portalmuse.core.ScreenWish
+import com.portalmuse.core.WakeAnswer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -81,6 +88,9 @@ private const val SCENE_SCHEME = "portal-scene"
 private const val HOME_LIGHTS_MS = 30_000L
 private const val NEWS_IDLE_MINUTES = 5
 private const val NEWS_FROM_FEED = 4
+/** Let the photo camera finish closing before presence opens it again. */
+private const val CAMERA_HANDOFF_MS = 700L
+private const val SENSOR_RETRY_MS = 30_000L
 private const val CHIP_ALARMS = 2
 private const val QUIET_COLOR = 0xFFF5C451.toInt()
 
@@ -132,6 +142,18 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** Short phrases while an alarm, a timer or a reply plays. Closed whenever that sound stops. */
     private val quickListen = QuickListen()
     private var quickListener: QuickPhraseListener? = null
+    private val presenceWatch = PresenceWatch(PresenceConfig())
+    private val cameraTurn = CameraTurn()
+    private var presenceCamera: PresenceCamera? = null
+    private var levelMeter: LevelMeter? = null
+    private var presenceAsleep = false
+    private var cameraRunning = false
+    private var meterRunning = false
+    /** Do not open the presence camera again until the photo or the call has released the device. */
+    private var cameraFreeAt = 0L
+    private var cameraRetryAt = 0L
+    private var meterRetryAt = 0L
+    private val reopenPresenceCamera = Runnable { syncPresenceSensors() }
     private var countedOn: LocalDate? = null
     /** The rooms behind the home page's light buttons, in their order. */
     private var homeLights = emptyList<Room>()
@@ -198,6 +220,8 @@ class KioskActivity : Activity(), ScreenPresenter {
             updateListening()
             panelsChanged()
         }
+        phone.onNeedCamera = { claimCamera(CameraUser.VIDEO_CALL) }
+        phone.onFreeCamera = { freeCamera(CameraUser.VIDEO_CALL) }
         // The Portal's volume buttons set the volume of Muse's voice.
         volumeControlStream = AudioManager.STREAM_MUSIC
         // Above the panels: you look at what Muse shows while talking to it.
@@ -216,6 +240,8 @@ class KioskActivity : Activity(), ScreenPresenter {
             updateListening()
             panelsChanged()
         }
+        photos.onNeedCamera = { claimCamera(CameraUser.CAPTURE) }
+        photos.onFreeCamera = { freeCamera(CameraUser.CAPTURE) }
         questions = QuestionPanel(this, root) {
             panelsChanged()
         }
@@ -349,6 +375,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         if (::roomLight.isInitialized) roomLight.stop()
         updateQuickListen()
         updateListening()
+        syncPresenceSensors()
         web.onPause()
         super.onPause()
     }
@@ -357,6 +384,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         quickListener?.stop()
         quickListener = null
         handler.removeCallbacksAndMessages(null)
+        stopPresenceCamera()
+        stopLevelMeter()
         if (::diagnostics.isInitialized) diagnostics.stop()
         web.destroy()
         super.onDestroy()
@@ -371,6 +400,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
         updateQuickListen()
         updateListening()
+        if (::phone.isInitialized) syncPresenceSensors()
     }
 
     /** The sensitivity is only read when listening starts. */
@@ -395,6 +425,8 @@ class KioskActivity : Activity(), ScreenPresenter {
             !PairingStatus.open && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             SecretStore(this).pairing != null && quickListener == null
         if (wanted && listener == null) {
+            // The wake listener needs the microphone to itself. Presence loudness then rides that stream.
+            stopLevelMeter()
             val phrase = settings.wakePhrase?.takeIf { PhraseWake.available(this) }
             val sensitivity = settings.wakeSensitivity
             val detector: () -> WakeDetector? =
@@ -404,12 +436,17 @@ class KioskActivity : Activity(), ScreenPresenter {
                     PhraseWake.detector(applicationContext, phrase, verify)
                 })
             val name = if (phrase == null) "Hey Muse" else settings.wakeName
-            listener = WakeListener(detector, name, ::woken, ::listeningFailed).also { it.start() }
+            listener = WakeListener(
+                detector, name, ::woken, ::listeningFailed,
+                onLevel = ::onPresenceLevel,
+                allowWake = ::allowWake,
+            ).also { it.start() }
         } else if (!wanted) {
             listener?.stop()
             listener = null
         }
         showListening(settings.wakeWord && suppressed, settings.quiet.untilText(minute, now))
+        if (::photos.isInitialized) syncPresenceSensors()
     }
 
     /** The built-in page shows listening itself, under the avatar; other pages get a label. */
@@ -552,6 +589,12 @@ class KioskActivity : Activity(), ScreenPresenter {
     private fun refreshAmbience() {
         if (!::notices.isInitialized || !::glow.isInitialized) return
         val now = SystemClock.elapsedRealtime()
+        presenceWatch.config = settings.presenceConfig()
+        val hold = !resumed || busy()
+        val pausedStep = presenceWatch.setPaused(hold, now)
+        val ticked = if (hold) pausedStep else presenceWatch.tick(now)
+        applyWish(pausedStep.wish)
+        applyWish(ticked.wish)
         val night = settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())
         val rising = AlarmCenter.paint()
         val wasDimmed = dimmer.dimmed
@@ -560,24 +603,161 @@ class KioskActivity : Activity(), ScreenPresenter {
         // A touch lifts the colour for a moment, as it does the night cover, without stopping the ramp.
         val peek = lastTouch != 0L && now - lastTouch < NIGHT_WAKE_MS && AlarmCenter.ringing == null
         val showGlow = rising != null && !peek
-        // The ramp is the light in the room: night mode does not cover it.
-        if (showGlow) photoFrame.close()
-        val cover = !showGlow && night && free && !notices.hasUrgent && !peek
-        dimmer.apply(cover, if (showGlow) rising.brightness else null)
-        glow.show(if (showGlow) rising else null)
-        holdNotices()
-        val allowed = rising == null && !night && free && settings.screenAllowed
-        val frame = if (allowed) FrameStore.load(this) else null
-        val news = if (allowed) ambientNews() else emptyList()
+        val watches = settings.presenceSound || settings.presenceCamera
         val wasOpen = photoFrame.isOpen
-        val idleMillis = (frame?.idleMinutes ?: NEWS_IDLE_MINUTES) * 60_000L
-        if (frame == null && news.isEmpty()) {
+        val urgent = notices.hasUrgent
+        if (showGlow) {
+            // The ramp is the light in the room: night mode and an empty-room sleep do not cover it.
             photoFrame.close()
-        } else if (wasOpen || (resumed && hasWindowFocus() && now - lastUse >= idleMillis)) {
-            photoFrame.open(frame, news)
+            dimmer.apply(night = false, brightness = rising.brightness)
+            glow.show(rising)
+        } else if (watches && presenceAsleep && free && !urgent && !peek) {
+            glow.show(null)
+            val frame = if (!night && settings.screenAllowed) FrameStore.load(this) else null
+            val news = if (!night && settings.screenAllowed) ambientNews() else emptyList()
+            if (frame == null && news.isEmpty()) {
+                photoFrame.close()
+                dimmer.apply(night = true, brightness = null)
+            } else {
+                dimmer.apply(night = false, brightness = null)
+                photoFrame.open(frame, news)
+            }
+        } else {
+            glow.show(null)
+            val cover = night && free && !urgent && !peek
+            dimmer.apply(cover, brightness = null)
+            // While someone is here, or the empty-room wait has not finished, stay on the home screen.
+            val allowed = !night && free && settings.screenAllowed && !watches
+            val frame = if (allowed) FrameStore.load(this) else null
+            val news = if (allowed) ambientNews() else emptyList()
+            val idleMillis = (frame?.idleMinutes ?: NEWS_IDLE_MINUTES) * 60_000L
+            if (frame == null && news.isEmpty()) {
+                photoFrame.close()
+            } else if (wasOpen || (resumed && hasWindowFocus() && now - lastUse >= idleMillis)) {
+                photoFrame.open(frame, news)
+            }
         }
+        holdNotices()
+        syncPresenceSensors()
         // In the dark there is no point decoding the home video.
         if (wasOpen != photoFrame.isOpen || wasDimmed != dimmer.dimmed || wasRising != glow.showing) pauseHomeAvatar()
+    }
+
+    private fun applyWish(wish: ScreenWish) {
+        if (wish == ScreenWish.UNCHANGED) return
+        val now = SystemClock.elapsedRealtime()
+        if (wish == ScreenWish.SLEEP) {
+            presenceAsleep = true
+            return
+        }
+        presenceAsleep = false
+        lastUse = now
+        lastTouch = now
+    }
+
+    /** Runs on the microphone thread. The samples stay there; only the level is kept. */
+    private fun onPresenceLevel(rms: Int) {
+        val step = presenceWatch.noteLevel(rms, SystemClock.elapsedRealtime())
+        if (step.wish == ScreenWish.UNCHANGED) return
+        handler.post {
+            applyWish(step.wish)
+            if (::notices.isInitialized) refreshAmbience()
+        }
+    }
+
+    private fun onPresenceFaces(faces: List<FaceSight>) {
+        val step = presenceWatch.noteFaces(faces, SystemClock.elapsedRealtime())
+        if (step.wish == ScreenWish.UNCHANGED) return
+        applyWish(step.wish)
+        if (::notices.isInitialized) refreshAmbience()
+    }
+
+    /** On the listening thread. A refusal is a status line, with no audio in it. */
+    private fun allowWake(): Boolean {
+        if (presenceWatch.wake(SystemClock.elapsedRealtime()) == WakeAnswer.ALLOW) return true
+        Trace.info(DiagFormat.wakeRefused())
+        return false
+    }
+
+    private fun claimCamera(user: CameraUser) {
+        handler.removeCallbacks(reopenPresenceCamera)
+        cameraFreeAt = Long.MAX_VALUE
+        cameraTurn.claim(user)
+        stopPresenceCamera()
+    }
+
+    private fun freeCamera(user: CameraUser) {
+        cameraTurn.release(user)
+        cameraFreeAt = SystemClock.elapsedRealtime() + CAMERA_HANDOFF_MS
+        handler.postDelayed(reopenPresenceCamera, CAMERA_HANDOFF_MS)
+    }
+
+    private fun syncPresenceSensors() {
+        if (!::phone.isInitialized || !::photos.isInitialized) return
+        if (shouldRunCamera()) {
+            if (presenceCamera == null) {
+                presenceCamera = PresenceCamera(
+                    applicationContext,
+                    rotation = { settings.photoRotation },
+                    onFaces = ::onPresenceFaces,
+                    onFailure = {
+                        cameraRetryAt = SystemClock.elapsedRealtime() + SENSOR_RETRY_MS
+                        stopPresenceCamera()
+                    },
+                ).also { it.open() }
+                cameraTurn.claim(CameraUser.PRESENCE)
+                if (!cameraRunning) Trace.info("presence: camera on")
+                cameraRunning = true
+            }
+        } else if (presenceCamera != null) {
+            stopPresenceCamera()
+            if (cameraTurn.holder == CameraUser.PRESENCE) cameraTurn.release(CameraUser.PRESENCE)
+        }
+        if (shouldRunMeter()) {
+            if (levelMeter == null) {
+                levelMeter = LevelMeter(::onPresenceLevel) { reason ->
+                    meterRetryAt = SystemClock.elapsedRealtime() + SENSOR_RETRY_MS
+                    stopLevelMeter()
+                    Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+                }.also { it.start() }
+                if (!meterRunning) Trace.info("presence: sound level on")
+                meterRunning = true
+            }
+        } else if (levelMeter != null) {
+            stopLevelMeter()
+        }
+    }
+
+    private fun shouldRunCamera(): Boolean {
+        if (!resumed || !hasWindowFocus()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now < cameraFreeAt || now < cameraRetryAt) return false
+        if (!cameraTurn.presenceMayOpen) return false
+        if (!settings.presenceCamera && !settings.faceToWake) return false
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun shouldRunMeter(): Boolean {
+        if (!resumed || !settings.presenceSound || listener != null) return false
+        if (SystemClock.elapsedRealtime() < meterRetryAt) return false
+        if (phone.isOpen || phone.holdsAudio || conversation.isOpen || photos.isOpen) return false
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun stopPresenceCamera() {
+        val camera = presenceCamera ?: return
+        presenceCamera = null
+        if (cameraRunning) Trace.info("presence: camera off")
+        cameraRunning = false
+        camera.close()
+    }
+
+    private fun stopLevelMeter() {
+        val meter = levelMeter ?: return
+        levelMeter = null
+        if (meterRunning) Trace.info("presence: sound level off")
+        meterRunning = false
+        meter.stop()
     }
 
     /** What Muse has to say on the idle screen: the cards, then the first suggestions of the feed. */
@@ -1108,6 +1288,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     private fun listeningFailed(reason: String) {
         listener = null
         showListening()
+        if (::photos.isInitialized) syncPresenceSensors()
         Toast.makeText(this, tr(
             "“${settings.wakeName}” unavailable: $reason.",
             "« ${settings.wakeName} » indisponible : $reason.",
@@ -1142,6 +1323,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         conversation.refresh()
         phone.onPermissionResult(requestCode, granted)
         updateQuickListen()
+        menu.onPermissionResult(requestCode, granted)
     }
 
     /** Watches for the long press without consuming the touch: the page stays usable. */
@@ -1156,6 +1338,9 @@ class KioskActivity : Activity(), ScreenPresenter {
                 swallowGesture = !inFront && (photoFrame.isOpen || dimmer.dimmed || glow.showing)
                 lastTouch = SystemClock.elapsedRealtime()
                 lastUse = lastTouch
+                if (settings.presenceSound || settings.presenceCamera) {
+                    applyWish(presenceWatch.noteActivity(lastTouch).wish)
+                }
                 if (::apps.isInitialized) apps.touched()
                 if (::feed.isInitialized) feed.touched()
                 if (swallowGesture) {

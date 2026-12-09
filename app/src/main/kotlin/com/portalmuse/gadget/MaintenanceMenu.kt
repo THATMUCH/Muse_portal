@@ -37,6 +37,7 @@ import com.portalmuse.core.HomeTarget
 import com.portalmuse.core.HomeToken
 import com.portalmuse.core.HouseCatalog
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.PresenceConfig
 import com.portalmuse.core.QuietHours
 import com.portalmuse.core.SdkToken
 import java.text.DateFormat
@@ -78,6 +79,8 @@ private val VERIFY_CHOICES = listOf(
 
 private const val LOCATION_PERMISSION_REQUEST = 10
 private const val CAMERA_PERMISSION_REQUEST = 11
+private const val PRESENCE_MIC_REQUEST = 12
+private const val PRESENCE_CAMERA_REQUEST = 13
 
 private val TEACH_SCREEN = tr(
     "Remember this: the Portal Muse gadget is a 10 inch touchscreen standing at my home. Its calls are " +
@@ -122,6 +125,9 @@ class MaintenanceMenu(
     private val onBrightnessChanged: () -> Unit,
 ) {
     private val secrets = SecretStore(activity)
+    private var pendingPresence: PresenceChoice? = null
+
+    private enum class PresenceChoice { SOUND, CAMERA, FACE }
 
     /** The Portal forces a white dialog background: a light theme is needed to read the text. */
     private fun dialog() = AlertDialog.Builder(activity, android.R.style.Theme_Material_Light_Dialog_Alert)
@@ -350,6 +356,7 @@ class MaintenanceMenu(
                     "Luminosité : ${brightnessSummary()}",
                 ), ::brightnessMenu))
             }
+            add(Entry(tr("Presence", "Présence"), ::presenceMenu))
             add(Entry(tr("Theme: ${settings.theme.label}", "Thème : ${settings.theme.label}")) {
                 choose(tr("Theme", "Thème"), Theme.entries.map { it.label }, settings.theme.ordinal) {
                     settings.theme = Theme.entries[it]
@@ -1077,6 +1084,140 @@ class MaintenanceMenu(
             "no schedule",
             "sans horaires",
         )
+    }
+
+    /** Sound and camera are separate, both off until chosen, each explained in one sentence. */
+    private fun presenceMenu(): Unit = list(
+        tr("Presence", "Présence"),
+        buildList {
+            add(Entry(tr(
+                "Sound: ${onOff(settings.presenceSound)}. The room's loudness is checked on the device and nothing is recorded.",
+                "Son : ${onOff(settings.presenceSound)}. Le niveau sonore de la pièce est regardé sur l'appareil et rien n'est enregistré.",
+            )) { toggleSound() })
+            add(Entry(tr(
+                "Camera: ${onOff(settings.presenceCamera)}. A face is looked for in a small picture that is thrown away.",
+                "Caméra : ${onOff(settings.presenceCamera)}. Un visage est cherché dans une petite image qui est jetée.",
+            )) { toggleCamera() })
+            add(Entry(tr(
+                "Face the screen to wake: ${onOff(settings.faceToWake)}. " +
+                    "The wake phrase counts only when a face looks at the screen.",
+                "Face à l'écran pour réveiller : ${onOff(settings.faceToWake)}. " +
+                    "Le mot de réveil ne compte que si un visage regarde l'écran.",
+            )) { toggleFaceToWake() })
+            if (settings.presenceSound || settings.presenceCamera) {
+                add(Entry(tr(
+                    "Empty room: ${settings.presenceEmptyMinutes} min, then the screen sleeps",
+                    "Pièce vide : ${settings.presenceEmptyMinutes} min, puis l'écran se met en veille",
+                ), ::chooseEmptyMinutes))
+            }
+        },
+    )
+
+    private fun onOff(enabled: Boolean) = if (enabled) tr("on", "activé") else tr("off", "désactivé")
+
+    private fun toggleSound() {
+        if (settings.presenceSound) {
+            settings.presenceSound = false
+            onHomeChanged(false)
+            presenceMenu()
+            return
+        }
+        confirm(
+            tr("Presence from sound?", "Présence par le son ?"),
+            tr(
+                "The device checks how loud the room is, keeps only present or absent, and records or sends nothing.",
+                "L'appareil regarde le niveau sonore de la pièce, ne garde que présent ou absent, et n'enregistre ni n'envoie rien.",
+            ),
+            tr("Enable", "Activer"),
+        ) { enablePresence(PresenceChoice.SOUND) }
+    }
+
+    private fun toggleCamera() {
+        if (settings.presenceCamera) {
+            settings.presenceCamera = false
+            onHomeChanged(false)
+            presenceMenu()
+            return
+        }
+        confirm(
+            tr("Presence from the camera?", "Présence par la caméra ?"),
+            tr(
+                "The device looks for a face in a small picture that is thrown away at once, and nothing is saved or sent.",
+                "L'appareil cherche un visage dans une petite image jetée aussitôt, et rien n'est gardé ni envoyé.",
+            ),
+            tr("Enable", "Activer"),
+        ) { enablePresence(PresenceChoice.CAMERA) }
+    }
+
+    private fun toggleFaceToWake() {
+        if (settings.faceToWake) {
+            settings.faceToWake = false
+            onHomeChanged(false)
+            presenceMenu()
+            return
+        }
+        confirm(
+            tr("Face the screen to wake?", "Face à l'écran pour réveiller ?"),
+            tr(
+                "The wake phrase is accepted only when a face is looking at the screen.",
+                "Le mot de réveil n'est accepté que si un visage regarde l'écran.",
+            ),
+            tr("Enable", "Activer"),
+        ) { enablePresence(PresenceChoice.FACE) }
+    }
+
+    private fun enablePresence(choice: PresenceChoice) {
+        val permission = if (choice == PresenceChoice.SOUND) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
+        val request = if (choice == PresenceChoice.SOUND) PRESENCE_MIC_REQUEST else PRESENCE_CAMERA_REQUEST
+        if (activity.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            pendingPresence = choice
+            activity.requestPermissions(arrayOf(permission), request)
+            return
+        }
+        applyPresence(choice)
+    }
+
+    /** Called from the activity when a permission dialog closes. */
+    fun onPermissionResult(requestCode: Int, granted: Boolean) {
+        val waiting = pendingPresence ?: return
+        val matches = when (waiting) {
+            PresenceChoice.SOUND -> requestCode == PRESENCE_MIC_REQUEST
+            PresenceChoice.CAMERA, PresenceChoice.FACE -> requestCode == PRESENCE_CAMERA_REQUEST
+        }
+        if (!matches) return
+        pendingPresence = null
+        if (!granted) {
+            toast(tr("Permission denied.", "Autorisation refusée."))
+            return
+        }
+        applyPresence(waiting)
+    }
+
+    private fun applyPresence(choice: PresenceChoice) {
+        when (choice) {
+            PresenceChoice.SOUND -> settings.presenceSound = true
+            PresenceChoice.CAMERA -> settings.presenceCamera = true
+            PresenceChoice.FACE -> settings.faceToWake = true
+        }
+        onHomeChanged(false)
+        presenceMenu()
+    }
+
+    private fun chooseEmptyMinutes() {
+        val current = settings.presenceEmptyMinutes
+        val choices = if (current in PresenceConfig.EMPTY_MINUTES) PresenceConfig.EMPTY_MINUTES
+        else (PresenceConfig.EMPTY_MINUTES + current).sorted()
+        val labels = choices.map { tr("$it min", "$it min") }
+        dialog()
+            .setTitle(tr("Empty room", "Pièce vide"))
+            .setSingleChoiceItems(labels.toTypedArray(), choices.indexOf(current)) { shown, which ->
+                settings.presenceEmptyMinutes = choices[which]
+                shown.dismiss()
+                onHomeChanged(false)
+                presenceMenu()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
     }
 
     private fun nightMenu() {

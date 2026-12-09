@@ -9,6 +9,7 @@ import com.portalmuse.core.Theme
 import com.portalmuse.core.WakeVerification
 import com.portalmuse.core.Identity
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.PresenceConfig
 import com.portalmuse.core.QuietHours
 import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.Shortcut
@@ -171,6 +172,33 @@ class Settings(context: Context) {
     var cameraAllowed: Boolean
         get() = prefs.getBoolean("camera_allowed", false)
         set(value) = prefs.edit().putBoolean("camera_allowed", value).apply()
+
+    /** Room loudness for presence. Off until the owner turns it on. Nothing is recorded. */
+    var presenceSound: Boolean
+        get() = prefs.getBoolean("presence_sound", false)
+        set(value) = prefs.edit().putBoolean("presence_sound", value).apply()
+
+    /** On-device face check for presence. Off until the owner turns it on. Pictures are not kept. */
+    var presenceCamera: Boolean
+        get() = prefs.getBoolean("presence_camera", false)
+        set(value) = prefs.edit().putBoolean("presence_camera", value).apply()
+
+    /** Wake phrase only when a face looks at the screen. Off until the owner turns it on. */
+    var faceToWake: Boolean
+        get() = prefs.getBoolean("face_to_wake", false)
+        set(value) = prefs.edit().putBoolean("face_to_wake", value).apply()
+
+    /** How long an empty room waits before the screen sleeps. */
+    var presenceEmptyMinutes: Int
+        get() = prefs.getInt("presence_empty_minutes", PresenceConfig.DEFAULT_EMPTY_MINUTES).coerceIn(1, 180)
+        set(value) = prefs.edit().putInt("presence_empty_minutes", value.coerceIn(1, 180)).apply()
+
+    fun presenceConfig() = PresenceConfig(
+        sound = presenceSound,
+        camera = presenceCamera,
+        faceToWake = faceToWake,
+        emptyAfterMillis = presenceEmptyMinutes * 60_000L,
+    )
 
     /** Photo rotation, in degrees, set on screen. */
     var photoRotation: Int

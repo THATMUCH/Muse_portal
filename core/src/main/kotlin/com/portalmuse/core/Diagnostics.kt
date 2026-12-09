@@ -117,6 +117,9 @@ object DiagFormat {
     /** The kind of quick-phrase event. The words that were heard are not a parameter. */
     fun quickListen(event: QuickListenEvent) = "quick phrase: ${event.name.lowercase(Locale.ROOT)}"
 
+    /** A wake phrase ignored because nobody was looking at the screen. No audio is included. */
+    fun wakeRefused() = "wake: refused, no face"
+
     fun recorder(phase: String): String {
         val name = phase.takeIf { it == "started" || it == "stopped" } ?: "unknown"
         return "recorder: $name"
