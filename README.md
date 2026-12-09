@@ -300,6 +300,10 @@ tools/  Dependency download, token entry.
   An optional dark theme switches the home page to the black colours while the room stays dark; the
   theme you chose is kept and comes back when the room brightens. Reading this sensor needs no
   permission. Without the sensor the entry is hidden and the backlight is unchanged.
+- **Quiet hours**, under Voice and calls, turn the wake word, incidental beeps and automatic screen
+  updates off on a daily range (for example 23:00–07:00, including a range that passes midnight). A button
+  on the home screen pauses listening for 30 minutes, 1 hour or 2 hours; it comes back on its own. Alarms
+  still ring. Muse can turn the mode on or off with `listening.quiet_hours`.
 
 ### Light sensor
 

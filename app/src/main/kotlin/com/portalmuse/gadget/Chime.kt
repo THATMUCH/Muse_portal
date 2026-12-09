@@ -5,8 +5,11 @@ import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 
-/** Short beeps: "I heard you" and "look at the screen". */
+/** Short beeps: "I heard you" and "look at the screen". Alarms and timers do not use this. */
 object Chime {
+    /** While this is true, these beeps stay silent. Quiet hours set it; a wake-up alarm does not. */
+    @Volatile var silenced: () -> Boolean = { false }
+
     /** Short: you can already speak while it plays. */
     fun heard() = play(ToneGenerator.TONE_PROP_BEEP, 100)
 
@@ -19,6 +22,7 @@ object Chime {
     fun lost() = play(ToneGenerator.TONE_PROP_NACK, 160, 55)
 
     private fun play(tone: Int, millis: Int, loudness: Int = 70) {
+        if (silenced()) return
         val generator = try {
             ToneGenerator(AudioManager.STREAM_MUSIC, loudness)
         } catch (e: RuntimeException) {

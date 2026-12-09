@@ -1,5 +1,6 @@
 package com.portalmuse.gadget
 
+import com.portalmuse.core.QuietHours
 import com.portalmuse.core.Countdown
 import com.portalmuse.core.RecipeMove
 import com.portalmuse.core.Room
@@ -66,11 +67,13 @@ private const val TIMER_SCHEME = "portal-timer"
 private const val CARD_SCHEME = "portal-card"
 private const val CHIP_SCHEME = "portal-chip"
 private const val LIGHT_SCHEME = "portal-light"
+private const val QUIET_SCHEME = "portal-quiet"
 /** How often the home page asks the bridge for the state of its buttons. */
 private const val HOME_LIGHTS_MS = 30_000L
 private const val NEWS_IDLE_MINUTES = 5
 private const val NEWS_FROM_FEED = 4
 private const val CHIP_ALARMS = 2
+private const val QUIET_COLOR = 0xFFF5C451.toInt()
 
 /** Full screen dashboard. Hidden menu: hold the bottom left corner. */
 class KioskActivity : Activity(), ScreenPresenter {
@@ -107,6 +110,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     private val ticker = object : Runnable {
         override fun run() {
             refreshAmbience()
+            updateListening()
             if (::phone.isInitialized && !phone.isOpen && !conversation.isOpen) Proactive.check(this@KioskActivity)
             if (SystemClock.elapsedRealtime() - homeLightsAt >= HOME_LIGHTS_MS) showLightsOnHome()
             // A new day changes the count.
@@ -352,8 +356,12 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     private fun updateListening() {
         if (!::wakeHint.isInitialized || !::phone.isInitialized) return
-        val wanted = resumed && hasWindowFocus() && settings.wakeWord && !conversation.isOpen && !phone.isOpen &&
-            !phone.holdsAudio && !(::photos.isInitialized && photos.isOpen) &&
+        val minute = Clock.minuteOfDay()
+        val now = System.currentTimeMillis()
+        val suppressed = settings.quiet.active(minute, now)
+        val wanted = resumed && hasWindowFocus() && settings.wakeWord && !suppressed &&
+            !conversation.isOpen && !phone.isOpen && !phone.holdsAudio &&
+            !(::photos.isInitialized && photos.isOpen) &&
             !PairingStatus.open && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             SecretStore(this).pairing != null
         if (wanted && listener == null) {
@@ -368,21 +376,55 @@ class KioskActivity : Activity(), ScreenPresenter {
             listener?.stop()
             listener = null
         }
-        showListening()
+        showListening(settings.wakeWord && suppressed, settings.quiet.untilText(minute, now))
     }
 
     /** The built-in page shows listening itself, under the avatar; other pages get a label. */
-    private fun showListening() {
+    private fun showListening(quiet: Boolean = false, until: String? = null) {
         val listening = listener != null
         val home = web.url == Settings.WELCOME_URL
-        val say = tr("Say “${settings.wakeName}”", "Dites « ${settings.wakeName} »")
+        val say = if (!quiet) tr("Say “${settings.wakeName}”", "Dites « ${settings.wakeName} »")
+        else if (until == null) tr("Not listening", "Écoute coupée")
+        else tr("Not listening until $until", "Écoute coupée jusqu'à $until")
+        val button = when {
+            !settings.wakeWord -> null
+            quiet -> tr("Listen again", "Réécouter")
+            else -> tr("Don't listen for 1 h", "Ne pas écouter pendant 1 h")
+        }
         wakeHint.text = say
+        wakeHint.setTextColor(if (quiet) QUIET_COLOR else Ui.FAINT)
+        wakeHint.setOnClickListener(if (quiet) View.OnClickListener { resumeListening() } else null)
         if (home) {
             web.evaluateJavascript(
-                "window.setListening && window.setListening($listening, ${JSONObject.quote(say)})", null,
+                "window.setListening && window.setListening($listening, ${JSONObject.quote(say)}, $quiet)", null,
             )
+            val script = "window.setQuietButton && window.setQuietButton(" +
+                "${button != null}, ${JSONObject.quote(button ?: "")}, $quiet)"
+            web.evaluateJavascript(script, null)
         }
-        wakeHint.visibility = if (listening && !home) View.VISIBLE else View.GONE
+        wakeHint.visibility = if ((listening || quiet) && !home) View.VISIBLE else View.GONE
+    }
+
+    /** 30 minutes, 1 hour or 2 hours, then listening returns on its own. */
+    private fun askQuietPause() {
+        val choices = listOf(
+            tr("30 minutes", "30 minutes") to QuietHours.THIRTY_MINUTES,
+            tr("1 hour", "1 heure") to QuietHours.ONE_HOUR,
+            tr("2 hours", "2 heures") to QuietHours.TWO_HOURS,
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(tr("Don't listen for…", "Ne pas écouter pendant…"))
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                settings.changeQuiet { it.pause(choices[which].second, System.currentTimeMillis()) }
+                updateListening()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
+    }
+
+    private fun resumeListening() {
+        settings.changeQuiet { it.resume(Clock.minuteOfDay(), System.currentTimeMillis()) }
+        updateListening()
     }
 
     private fun panelsChanged() {
@@ -738,6 +780,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         showCountdownsOnHome()
         showLightsOnHome()
         feed.refresh()
+        updateListening()
         refreshAmbience()
     }
 
@@ -956,6 +999,12 @@ class KioskActivity : Activity(), ScreenPresenter {
                     }
                     return true
                 }
+                if (request.url.scheme == QUIET_SCHEME) {
+                    if (view.url == Settings.WELCOME_URL) {
+                        if (request.url.schemeSpecificPart == "resume") resumeListening() else askQuietPause()
+                    }
+                    return true
+                }
                 if (request.url.scheme != SHORTCUT_SCHEME) return request.url.scheme !in listOf("http", "https")
                 // Only the built-in page can send a message in the user's name.
                 if (view.url == Settings.WELCOME_URL) {
@@ -978,7 +1027,7 @@ class KioskActivity : Activity(), ScreenPresenter {
                 if (!loadFailed) errorBanner.visibility = View.GONE
                 showAvatarOnHome()
                 showShortcutsOnHome()
-                showListening()
+                updateListening()
                 showTimersOnHome()
                 showCardsOnHome()
                 showChipsOnHome()
