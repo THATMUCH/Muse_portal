@@ -42,6 +42,11 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.portalmuse.core.AskResult
+import com.portalmuse.core.DiagFormat
+import com.portalmuse.core.QuickAction
+import com.portalmuse.core.QuickListen
+import com.portalmuse.core.QuickListenEvent
+import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.LoadedPicture
 import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
@@ -119,6 +124,9 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
     }
     private var listener: WakeListener? = null
+    /** Short phrases while an alarm, a timer or a reply plays. Closed whenever that sound stops. */
+    private val quickListen = QuickListen()
+    private var quickListener: QuickPhraseListener? = null
     private var countedOn: LocalDate? = null
     /** The rooms behind the home page's light buttons, in their order. */
     private var homeLights = emptyList<Room>()
@@ -144,7 +152,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
         menu = MaintenanceMenu(
-            this, settings, onWakeWordChanged = ::restartListening, onHomeChanged = ::homeChanged,
+            this, settings, onWakeWordChanged = ::restartListening, onQuickPhraseChanged = ::restartQuickListen,
+            onHomeChanged = ::homeChanged,
             tell = { conversation.sendShortcut(it) },
             reload = {
                 web.clearHistory()
@@ -162,7 +171,9 @@ class KioskActivity : Activity(), ScreenPresenter {
         pairingBanner = banner(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(errorBanner)
-        conversation = ConversationPanel(this, root, onCall = { phone.open() }, onMore = ::showMore) {
+        conversation = ConversationPanel(
+            this, root, onCall = { phone.open() }, onMore = ::showMore, onAudio = ::updateQuickListen,
+        ) {
             updateListening()
             panelsChanged()
         }
@@ -173,6 +184,8 @@ class KioskActivity : Activity(), ScreenPresenter {
             onCaptured = { conversation.sendCaptured(it) },
         ) {
             conversation.covered = phone.isOpen
+            // A call takes the microphone: the short listener has to release it first.
+            updateQuickListen()
             updateListening()
             panelsChanged()
         }
@@ -302,6 +315,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         web.onResume()
         resumed = true
         ScreenBridge.presenter = this
+        updateQuickListen()
         updateListening()
         lastUse = SystemClock.elapsedRealtime()
         showShortcutsOnHome()
@@ -321,12 +335,15 @@ class KioskActivity : Activity(), ScreenPresenter {
         ScreenBridge.presenter = null
         handler.removeCallbacks(ticker)
         if (::roomLight.isInitialized) roomLight.stop()
+        updateQuickListen()
         updateListening()
         web.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        quickListener?.stop()
+        quickListener = null
         handler.removeCallbacksAndMessages(null)
         if (::diagnostics.isInitialized) diagnostics.stop()
         web.destroy()
@@ -340,13 +357,10 @@ class KioskActivity : Activity(), ScreenPresenter {
             if (!conversation.isOpen) conversation.refresh()
             showShortcutsOnHome()
         }
+        updateQuickListen()
         updateListening()
     }
 
-    /**
-     * "Hey Muse" only listens if the user enabled it and the kiosk is alone on screen: no menu, voice note or
-     * call.
-     */
     /** The sensitivity is only read when listening starts. */
     private fun restartListening() {
         listener?.stop()
@@ -354,6 +368,10 @@ class KioskActivity : Activity(), ScreenPresenter {
         updateListening()
     }
 
+    /**
+     * "Hey Muse" only listens if the user enabled it and the kiosk is alone on screen: no menu, voice note or
+     * call. It also stays quiet while the short "stop" listener holds the microphone.
+     */
     private fun updateListening() {
         if (!::wakeHint.isInitialized || !::phone.isInitialized) return
         val minute = Clock.minuteOfDay()
@@ -363,7 +381,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             !conversation.isOpen && !phone.isOpen && !phone.holdsAudio &&
             !(::photos.isInitialized && photos.isOpen) &&
             !PairingStatus.open && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            SecretStore(this).pairing != null
+            SecretStore(this).pairing != null && quickListener == null
         if (wanted && listener == null) {
             val phrase = settings.wakePhrase?.takeIf { PhraseWake.available(this) }
             val sensitivity = settings.wakeSensitivity
@@ -425,6 +443,72 @@ class KioskActivity : Activity(), ScreenPresenter {
     private fun resumeListening() {
         settings.changeQuiet { it.resume(Clock.minuteOfDay(), System.currentTimeMillis()) }
         updateListening()
+    }
+
+    /**
+     * Opens the on-device listener only while an alarm, a timer or a spoken reply is playing, and closes it
+     * as soon as that stops. Samples never leave the device.
+     */
+    private fun updateQuickListen() {
+        if (!::phone.isInitialized || !::conversation.isInitialized) return
+        val enabled = settings.quickPhrases && PhraseWake.available(this) && resumed && hasWindowFocus() &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val free = !phone.isOpen && !phone.holdsAudio && !conversation.holdsMicrophone
+        when (quickListen.update(
+            enabled, AlarmCenter.ringing != null, TimerCenter.ringing.isNotEmpty(), conversation.readingAloud, free,
+        )) {
+            true -> openQuickListen()
+            false -> closeQuickListen()
+            null -> Unit
+        }
+    }
+
+    private fun openQuickListen() {
+        if (quickListener != null) return
+        listener?.stop()
+        listener = null
+        showListening()
+        val grammar = QuickPhrase.grammar(PhraseWake.modelLanguage(this), settings.snoozeMinutes)
+        quickListener = QuickPhraseListener(this, grammar, ::onQuickPhrase, ::quickListenFailed).also { it.start() }
+        Trace.info(DiagFormat.quickListen(QuickListenEvent.OPENED))
+    }
+
+    private fun closeQuickListen() {
+        val running = quickListener ?: return
+        quickListener = null
+        running.stop()
+        Trace.info(DiagFormat.quickListen(QuickListenEvent.CLOSED))
+        updateListening()
+    }
+
+    /** The recognizer or the microphone did not start. The gate stays open so this does not retry at once. */
+    private fun quickListenFailed() {
+        quickListener?.stop()
+        quickListener = null
+        Trace.info(DiagFormat.quickListen(QuickListenEvent.UNAVAILABLE))
+        updateListening()
+    }
+
+    private fun onQuickPhrase(action: QuickAction) {
+        when (action) {
+            QuickAction.STOP -> {
+                if (AlarmCenter.ringing != null) AlarmCenter.stopRinging()
+                if (TimerCenter.ringing.isNotEmpty()) TimerCenter.stopRinging()
+                if (conversation.readingAloud) conversation.stopReading()
+            }
+            // Snooze is for the alarm. A timer or a reply keeps playing, and listening stays with it.
+            QuickAction.SNOOZE -> if (AlarmCenter.ringing != null) AlarmCenter.snooze(settings.snoozeMinutes)
+        }
+    }
+
+    /** The snooze time changed, or the feature was switched: rebuild the listener if it is already open. */
+    private fun restartQuickListen() {
+        if (::wakeUp.isInitialized) wakeUp.refresh()
+        if (quickListener != null) {
+            quickListen.update(false, alarm = false, timer = false, speech = false, microphoneFree = true)
+            closeQuickListen()
+        }
+        updateQuickListen()
     }
 
     private fun panelsChanged() {
@@ -633,6 +717,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         if (AlarmCenter.ringing != null) photoFrame.close()
         wakeUp.refresh()
         showChipsOnHome()
+        updateQuickListen()
     }
 
     private fun chooseRoutine() {
@@ -727,6 +812,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         if (TimerCenter.ringing.isNotEmpty()) photoFrame.close()
         alarm.refresh()
         showTimersOnHome()
+        updateQuickListen()
     }
 
     private fun showTimersOnHome() {
@@ -907,6 +993,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         conversation.onPermissionResult(requestCode, granted)
         conversation.refresh()
         phone.onPermissionResult(requestCode, granted)
+        updateQuickListen()
     }
 
     /** Watches for the long press without consuming the touch: the page stays usable. */

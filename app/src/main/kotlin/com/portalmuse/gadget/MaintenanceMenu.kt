@@ -11,6 +11,7 @@ import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Widget
 import com.portalmuse.core.Routine
+import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.WakePhrase
 import com.portalmuse.core.tr
 import android.Manifest
@@ -80,6 +81,7 @@ class MaintenanceMenu(
     private val activity: Activity,
     private val settings: Settings,
     private val onWakeWordChanged: () -> Unit,
+    private val onQuickPhraseChanged: () -> Unit,
     private val onHomeChanged: (dimNow: Boolean) -> Unit,
     /** Sends a message to Muse in the user's name and shows its reply. */
     private val tell: (String) -> Unit,
@@ -196,6 +198,26 @@ class MaintenanceMenu(
                     settings.spokenReplies = !settings.spokenReplies
                     voiceMenu()
                 },
+            )
+            add(
+                Entry(tr(
+                    "“Stop” while a sound plays: ${if (settings.quickPhrases) "on" else "off"}",
+                    "« Stop » pendant un son : ${if (settings.quickPhrases) "activé" else "désactivé"}",
+                )) {
+                    if (settings.quickPhrases) {
+                        settings.quickPhrases = false
+                        onQuickPhraseChanged()
+                        voiceMenu()
+                    } else {
+                        enableQuickPhrases()
+                    }
+                },
+            )
+            if (settings.quickPhrases) add(
+                Entry(tr(
+                    "Alarm snooze: ${settings.snoozeMinutes} minutes",
+                    "Répétition de l'alarme : ${settings.snoozeMinutes} minutes",
+                ), ::chooseSnooze),
             )
             add(
                 Entry(tr(
@@ -931,6 +953,51 @@ class MaintenanceMenu(
         onWakeWordChanged()
     }
 
+    private fun enableQuickPhrases() {
+        if (!PhraseWake.available(activity)) {
+            toast(tr(
+                "This needs a speech model. Run tools/prepare-wake-phrase.sh, then build again.",
+                "Il faut un modèle de parole. Lancez tools/prepare-wake-phrase.sh, puis reconstruisez.",
+            ))
+            voiceMenu()
+            return
+        }
+        confirm(
+            tr("Listen for “stop” while a sound plays?", "Écouter « stop » pendant un son ?"),
+            tr(
+                "While an alarm, a timer or a spoken reply plays, the microphone listens on the device for " +
+                    "“stop” or “snooze”. Nothing is sent. Listening ends when the sound ends. " +
+                    "“Snooze” waits for the time chosen under Alarm snooze.",
+                "Pendant une alarme, un minuteur ou une réponse lue, le micro écoute sur l'appareil " +
+                    "« stop », « arrête », « tais-toi » ou « encore cinq minutes ». Rien n'est envoyé. " +
+                    "L'écoute s'arrête avec le son. « Encore cinq minutes » attend le délai choisi sous " +
+                    "Répétition de l'alarme.",
+            ),
+            tr("Enable", "Activer"),
+        ) {
+            if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), WAKE_PERMISSION_REQUEST)
+            }
+            settings.quickPhrases = true
+            onQuickPhraseChanged()
+            voiceMenu()
+        }
+    }
+
+    private fun chooseSnooze() {
+        val names = QuickPhrase.MINUTES.map { "$it minutes" }
+        val current = QuickPhrase.MINUTES.indexOf(settings.snoozeMinutes).coerceAtLeast(0)
+        dialog().setTitle(tr("Alarm snooze", "Répétition de l'alarme"))
+            .setSingleChoiceItems(names.toTypedArray(), current) { shown, which ->
+                settings.snoozeMinutes = QuickPhrase.MINUTES[which]
+                shown.dismiss()
+                onQuickPhraseChanged()
+                voiceMenu()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
+    }
+
     private fun chooseWake() = list(
         tr("Wake words", "Mot de réveil"),
         listOf(
@@ -1136,6 +1203,10 @@ class MaintenanceMenu(
             tr(
                 "${settings.wakeName}: ${if (settings.wakeWord) "on" else "off"}",
                 "${settings.wakeName} : ${if (settings.wakeWord) "activé" else "désactivé"}",
+            ),
+            tr(
+                "“Stop” while a sound plays: ${if (settings.quickPhrases) "on" else "off"}",
+                "« Stop » pendant un son : ${if (settings.quickPhrases) "activé" else "désactivé"}",
             ),
             tr(
                 "SDK token: ${SdkToken.fingerprint(secrets.sdkToken)}",

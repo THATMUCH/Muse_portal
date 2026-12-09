@@ -13,6 +13,9 @@ import com.portalmuse.core.tr
 /** The ringing alarm: the time in large type, "Snooze" and "Stop". */
 class AlarmPanel(private val activity: Activity, root: FrameLayout, private val onVisibility: () -> Unit) {
     private val label = Ui.label(activity, 32f, Ui.MUTED).apply { gravity = Gravity.CENTER }
+    private val snooze = Ui.pill(activity, snoozeLabel(), Ui.SURFACE).apply {
+        setOnClickListener { AlarmCenter.snooze(Settings(activity).snoozeMinutes) }
+    }
 
     private val panel = FrameLayout(activity).apply {
         setBackgroundColor(Ui.PANEL)
@@ -30,8 +33,6 @@ class AlarmPanel(private val activity: Activity, root: FrameLayout, private val 
             gravity = Gravity.CENTER
             addView(clock)
             addView(label)
-            val snooze = Ui.pill(activity, tr("9 more minutes", "Encore 9 minutes"), Ui.SURFACE)
-                .apply { setOnClickListener { AlarmCenter.snooze() } }
             val stop = Ui.pill(activity, tr("Stop", "Arrêter"), Ui.ACCENT)
                 .apply { setOnClickListener { AlarmCenter.stopRinging() } }
             val buttons = LinearLayout(activity).apply { gravity = Gravity.CENTER }
@@ -56,6 +57,7 @@ class AlarmPanel(private val activity: Activity, root: FrameLayout, private val 
     fun refresh() {
         val alarm = AlarmCenter.ringing
         label.text = alarm?.label.orEmpty()
+        snooze.text = snoozeLabel()
         if ((alarm != null) != isOpen) {
             panel.visibility = if (alarm != null) View.VISIBLE else View.GONE
             onVisibility()
@@ -63,4 +65,9 @@ class AlarmPanel(private val activity: Activity, root: FrameLayout, private val 
     }
 
     private fun dp(value: Int) = Ui.dp(activity, value)
+
+    private fun snoozeLabel(): String {
+        val minutes = Settings(activity).snoozeMinutes
+        return tr("$minutes more minutes", "Encore $minutes minutes")
+    }
 }

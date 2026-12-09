@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
+import java.util.Locale
 
 enum class DiagLevel { INFO, ERROR }
 
@@ -112,6 +113,9 @@ object DiagFormat {
     }
 
     fun wake() = "wake: heard"
+
+    /** The kind of quick-phrase event. The words that were heard are not a parameter. */
+    fun quickListen(event: QuickListenEvent) = "quick phrase: ${event.name.lowercase(Locale.ROOT)}"
 
     fun recorder(phase: String): String {
         val name = phase.takeIf { it == "started" || it == "stopped" } ?: "unknown"
