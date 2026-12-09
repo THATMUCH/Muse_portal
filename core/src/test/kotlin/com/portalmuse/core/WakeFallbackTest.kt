@@ -1,6 +1,8 @@
 package com.portalmuse.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,33 +33,50 @@ class WakeFallbackTest {
         ))
     }
 
-    @Test fun aSuppressedWakeWithSpeechSendsTheCapturedUtterance() {
-        assertTrue(sendCapturedUtterance(
+    @Test fun nothingAskedDoesNotUploadCapturedAudio() {
+        val suppressed = capturedAudioDecision(
             wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
             end = CallEnd.NOTHING_ASKED,
-        ))
-    }
-
-    @Test fun withoutSuppressionOrSpeechTheFreshVoiceNoteStays() {
-        assertFalse(sendCapturedUtterance(
+        )
+        assertFalse(suppressed.upload)
+        assertEquals(
+            "voice note: skipped captured audio, call ended NOTHING_ASKED " +
+                "(server suppressed input, no accepted transcription)",
+            suppressed.skipReason,
+        )
+        val unheard = capturedAudioDecision(
             wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = false,
             end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
+        )
+        assertFalse(unheard.upload)
+        assertEquals(
+            "voice note: skipped captured audio, call ended NOTHING_ASKED (no accepted transcription)",
+            unheard.skipReason,
+        )
+        for (reason in listOf(suppressed.skipReason, unheard.skipReason)) {
+            assertFalse("bonjour" in reason!!)
+            assertEquals(reason, DiagFormat.sanitize(reason))
+        }
+    }
+
+    @Test fun withoutSpeechOrANothingAskedEndingThereIsNothingToSkip() {
+        assertNull(capturedAudioDecision(
             wakeCall = true, enabled = true, hadSpeechWhileConnecting = false, suppressed = true,
             end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
+        ).skipReason)
+        assertNull(capturedAudioDecision(
             wakeCall = false, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
             end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
+        ).skipReason)
+        assertNull(capturedAudioDecision(
             wakeCall = true, enabled = false, hadSpeechWhileConnecting = true, suppressed = true,
             end = CallEnd.NOTHING_ASKED,
-        ))
-        assertFalse(sendCapturedUtterance(
+        ).skipReason)
+        val hungUp = capturedAudioDecision(
             wakeCall = true, enabled = true, hadSpeechWhileConnecting = true, suppressed = true,
             end = CallEnd.HUNG_UP,
-        ))
+        )
+        assertFalse(hungUp.upload)
+        assertNull(hungUp.skipReason)
     }
 }
