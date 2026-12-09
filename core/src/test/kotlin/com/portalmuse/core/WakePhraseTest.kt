@@ -37,22 +37,81 @@ class WakePhraseTest {
     }],"text":"${words.joinToString(" ") { it.first }}"}"""
 
     @Test fun aSettledAnswerNeedsEveryWordWithConfidence() {
-        val sure = answer(Triple("bon", 1.0, 0.4), Triple("dis", 0.9, 1.0), Triple("jarvis", 0.7, 1.6))
-        assertEquals(1.6, WakePhrase.settled(sure, "dis jarvis")!!, 0.001)
-        for (other in listOf(answer(Triple("dis", 1.0, 1.0), Triple("jarvis", 0.4, 1.6)),
-            answer(Triple("jarvis", 1.0, 1.0), Triple("dis", 1.0, 1.6)), answer(Triple("dis", 1.0, 1.0)),
-            """{"text":"dis jarvis"}""", """{"partial":"dis jarvis"}""", "x", "{}")) {
-            assertNull(other, WakePhrase.settled(other, "dis jarvis"))
+        val sure = answer(Triple("dis", 0.91, 0.5), Triple("phobos", 0.88, 1.2))
+        assertEquals(1.2, WakePhrase.settled(sure, "dis phobos")!!, 0.001)
+        val accepted = WakePhrase.decide(sure, "dis phobos") as WakeDecision.Accepted
+        val line = WakePhrase.logLine(accepted)
+        assertEquals("wake: “dis phobos” accepted conf dis=0.91 phobos=0.88 threshold 0.80", line)
+        assertEquals(line, DiagFormat.sanitize(line))
+        for (other in listOf(answer(Triple("dis", 1.0, 1.0), Triple("phobos", 0.4, 1.6)),
+            answer(Triple("phobos", 1.0, 1.0), Triple("dis", 1.0, 1.6)), answer(Triple("dis", 1.0, 1.0)),
+            """{"text":"dis phobos"}""", """{"partial":"dis phobos"}""", "x", "{}")) {
+            assertNull(other, WakePhrase.settled(other, "dis phobos"))
         }
-        assertTrue(WakePhrase.guessed("""{"partial":"bon dis jarvis"}""", "dis jarvis"))
-        for (other in listOf("""{"partial":""}""", """{"partial":"dis jarvisse"}""", "x")) {
-            assertFalse(other, WakePhrase.guessed(other, "dis jarvis"))
+        assertTrue(WakePhrase.guessed("""{"partial":"bon dis phobos"}""", "dis phobos"))
+        for (other in listOf("""{"partial":""}""", """{"partial":"dis phobosse"}""", "x")) {
+            assertFalse(other, WakePhrase.guessed(other, "dis phobos"))
         }
+    }
+
+    @Test fun onlyAnExactConfidentPhraseWakes() {
+        val phrase = "dis phobos"
+        val exact = answer(Triple("dis", 0.80, 0.4), Triple("phobos", 0.80, 0.9))
+        assertTrue(WakePhrase.decide(exact, phrase) is WakeDecision.Accepted)
+        val soft = answer(Triple("dis", 0.80, 0.4), Triple("phobos", 0.79, 0.9))
+        val low = WakePhrase.decide(soft, phrase) as WakeDecision.Rejected
+        assertEquals(WakePhrase.LOW_CONFIDENCE, low.reason)
+        assertNull(WakePhrase.settled(soft, phrase))
+        assertEquals(
+            "wake: “dis phobos” rejected low-confidence conf dis=0.80 phobos=0.79 threshold 0.80",
+            WakePhrase.logLine(low),
+        )
+        // The same words clear a lower bar. The threshold is the parameter, not a hard-coded 0.55.
+        assertTrue(WakePhrase.decide(soft, phrase, minConfidence = 0.70) is WakeDecision.Accepted)
+        assertNull(WakePhrase.settled(exact, phrase, minConfidence = 0.95))
+    }
+
+    @Test fun aPhraseInsideOrdinarySpeechDoesNotWake() {
+        val phone = answer(
+            Triple("oui", 1.0, 0.3), Triple("dis", 0.97, 0.8), Triple("phobos", 0.96, 1.3), Triple("de", 0.99, 1.6),
+        )
+        val buried = WakePhrase.decide(phone, "dis phobos") as WakeDecision.Rejected
+        assertEquals(WakePhrase.NOT_EXACT, buried.reason)
+        assertNull(WakePhrase.settled(phone, "dis phobos"))
+        val line = WakePhrase.logLine(buried)
+        assertEquals(
+            "wake: “dis phobos” rejected not-exact conf dis=0.97 phobos=0.96 threshold 0.80",
+            line,
+        )
+        assertFalse(line, "oui" in line || "de=" in line)
+        assertEquals(line, DiagFormat.sanitize(line))
+        val swapped = answer(Triple("phobos", 0.99, 0.4), Triple("dis", 0.99, 0.9))
+        val apart = WakePhrase.decide(swapped, "dis phobos") as WakeDecision.Rejected
+        assertEquals(WakePhrase.NOT_CONSECUTIVE, apart.reason)
+        val apartLine = WakePhrase.logLine(apart)
+        assertFalse(apartLine, "transcript" in apartLine)
+        val continued = answer(Triple("dis", 0.99, 0.4), Triple("phobos", 0.99, 0.8), Triple("heure", 0.99, 1.2))
+        val trailing = WakePhrase.decide(continued, "dis phobos") as WakeDecision.Rejected
+        assertEquals(WakePhrase.NOT_EXACT, trailing.reason)
+        assertFalse(WakePhrase.logLine(trailing), "heure" in WakePhrase.logLine(trailing))
+        // "dis" alone is ordinary French. It is not a near-match, so nothing is logged.
+        assertNull(WakePhrase.decide(answer(Triple("dis", 0.99, 0.4), Triple("bonjour", 0.99, 0.8)), "dis phobos"))
+        val missing = """{"result":[{"word":"dis","conf":0.95,"end":0.4},""" +
+            """{"word":"phobos","end":0.9}],"text":"dis phobos"}"""
+        val noScore = WakePhrase.decide(missing, "dis phobos") as WakeDecision.Rejected
+        assertEquals(WakePhrase.LOW_CONFIDENCE, noScore.reason)
+        assertTrue(WakePhrase.logLine(noScore), "phobos=missing" in WakePhrase.logLine(noScore))
+        val noTime = """{"result":[{"word":"dis","conf":0.95,"end":0.4},""" +
+            """{"word":"phobos","conf":0.95}],"text":"dis phobos"}"""
+        assertEquals(WakePhrase.NO_TIMING, (WakePhrase.decide(noTime, "dis phobos") as WakeDecision.Rejected).reason)
+        // A partial, even one that names the phrase, has no word confidences and cannot wake.
+        assertNull(WakePhrase.decide("""{"partial":"dis phobos"}""", "dis phobos"))
     }
 
     /** Says what it is told to say once a number of samples has reached it. */
     private class Script(
         val guessAt: Int, val settledAnswer: String, val endAt: Int = Int.MAX_VALUE,
+        val partialText: String = "dis jarvis",
     ) : SpeechRecognizer {
         var heard = 0
         var closed = false
@@ -61,7 +120,7 @@ class WakePhraseTest {
             return heard >= endAt
         }
         override fun result() = settledAnswer
-        override fun partial() = if (heard >= guessAt) """{"partial":"dis jarvis"}""" else """{"partial":""}"""
+        override fun partial() = if (heard >= guessAt) """{"partial":"$partialText"}""" else """{"partial":""}"""
         override fun finalResult() = settledAnswer
         override fun close() {
             closed = true
@@ -75,9 +134,34 @@ class WakePhraseTest {
 
     @Test fun aGuessIsSettledHalfASecondLater() {
         val sure = answer(Triple("dis", 1.0, 0.5), Triple("jarvis", 1.0, 1.0))
-        val spotter = PhraseSpotter("dis jarvis") { Script(guessAt = 16_000, settledAnswer = sure) }
+        val seen = mutableListOf<WakeDecision>()
+        val spotter = PhraseSpotter("dis jarvis", onDecision = seen::add) {
+            Script(guessAt = 16_000, settledAnswer = sure)
+        }
         // Guessed at the 50th chunk, settled 25 chunks later: half a second after the end of the phrase.
         assertEquals(listOf(75 to 8_000), feed(spotter, 80))
+        val accepted = seen.single() as WakeDecision.Accepted
+        assertEquals(
+            "wake: “dis jarvis” accepted conf dis=1.00 jarvis=1.00 threshold 0.80",
+            WakePhrase.logLine(accepted),
+        )
+        spotter.close()
+    }
+
+    @Test fun aNearMatchIsLoggedAndDoesNotWake() {
+        val phone = answer(
+            Triple("oui", 1.0, 0.2), Triple("dis", 0.99, 0.6), Triple("phobos", 0.98, 1.1), Triple("la", 1.0, 1.5),
+        )
+        val seen = mutableListOf<WakeDecision>()
+        val spotter = PhraseSpotter("dis phobos", onDecision = seen::add) {
+            Script(guessAt = 16_000, settledAnswer = phone, partialText = "dis phobos")
+        }
+        assertTrue(feed(spotter, 80).isEmpty())
+        val rejected = seen.single() as WakeDecision.Rejected
+        assertEquals(WakePhrase.NOT_EXACT, rejected.reason)
+        val line = WakePhrase.logLine(rejected)
+        assertFalse(line, "oui" in line || "la=" in line)
+        spotter.close()
     }
 
     @Test fun aRefusedGuessStartsAfresh() {
