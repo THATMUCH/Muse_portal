@@ -5,6 +5,7 @@ import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Identity
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.Shortcut
 import org.json.JSONArray
 import org.json.JSONException
@@ -27,6 +28,19 @@ class Settings(context: Context) {
     var wakeWord: Boolean
         get() = prefs.getBoolean("wake_word", false)
         set(value) = prefs.edit().putBoolean("wake_word", value).apply()
+
+    /**
+     * "Stop" and "snooze" while an alarm, a timer or a reply plays, without the wake word.
+     * Off until chosen: the microphone stays closed the rest of the time, and nothing is sent.
+     */
+    var quickPhrases: Boolean
+        get() = prefs.getBoolean("quick_phrases", false)
+        set(value) = prefs.edit().putBoolean("quick_phrases", value).apply()
+
+    /** How long a snooze waits, on screen or by voice. One of [QuickPhrase.MINUTES]. */
+    var snoozeMinutes: Int
+        get() = QuickPhrase.minutes(prefs.getInt("snooze_minutes", QuickPhrase.DEFAULT_MINUTES))
+        set(value) = prefs.edit().putInt("snooze_minutes", QuickPhrase.minutes(value)).apply()
 
     /** Replies in the written conversation are read aloud. */
     var spokenReplies: Boolean

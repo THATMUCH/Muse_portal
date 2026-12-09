@@ -69,6 +69,10 @@ pictures: on your device you see your own Muse. The interface is in French on a 
   buttons, a colour theme, the text size; it also works with the Portal held upright.
 - **In calls**, a small drawing and short sounds tell when it listens, thinks, speaks or did not understand.
 - **Wake-up alarms and radio**: alarms ring with a station or beeps; a fixed list of public streams.
+- **“Stop” without the wake word** (off until chosen, under **Voice and calls**): while an alarm, a timer
+  or a spoken reply plays, the Portal listens on the device for “stop”, “arrête” or “encore cinq minutes”.
+  Nothing is sent. Listening ends when the sound ends. It needs the speech model from
+  `tools/prepare-wake-phrase.sh`.
 - **Philips Hue lights** (once you pair your bridge): switch and dim rooms on screen, by voice during a
   call, or by asking your Muse.
 - **Bluetooth LE** (off by default): your Muse can reach nearby devices, each one approved on screen.
@@ -93,6 +97,7 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 | Updating from a GitHub release | Refused by the Portal 10": its app verifier rejects the signature |
 | New screens: kinds of tiles, recipe, counted dates, theme, upright layout, moods list | Shown on a real device with sample data |
 | Spoken timers, alarms, light moods, colours and brightness | Tried on a real device |
+| “Stop” or “snooze” while an alarm, a timer or a reply plays, without the wake word | New: unit tests only |
 | Routines, recipe steps by voice, call sounds | New: unit tests only |
 | Tiles during calls | Tried on a real device; they follow the answer by about 15 s |
 | A wake phrase in another language | Never tried |
