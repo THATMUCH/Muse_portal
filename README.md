@@ -51,6 +51,9 @@ pictures: on your device you see your own Muse. The interface is in French on a 
   you choose to send.
 - **A screen your Muse can use**: pictures and pages, banners, approve / reject questions, an idle
   photo frame, night mode, a feed of suggestions, small sandboxed touch apps, timers and volume.
+- **Automatic brightness**: when the Portal has a light sensor, the backlight follows the room,
+  smoothly, with a darker or brighter shift. In the dark it stays on, very low. Night mode still
+  turns the light fully off and wins. The menu entry is hidden when there is no sensor.
 - **Proactive**: a few times a day (07:00, 12:00, 17:00, 20:00) the Portal asks your Muse what deserves
   the screen. Cards appear on the home screen, and between the photos of the idle screen with
   suggestions from the feed. This can be turned off.
@@ -93,6 +96,7 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 | Updating from a GitHub release | Refused by the Portal 10": its app verifier rejects the signature |
 | New screens: kinds of tiles, recipe, counted dates, theme, upright layout, moods list | Shown on a real device with sample data |
 | Spoken timers, alarms, light moods, colours and brightness | Tried on a real device |
+| Automatic screen brightness from the room light | New: unit tests only. Light sensor not checked on a Portal 10" or a Portal Mini |
 | Routines, recipe steps by voice, call sounds | New: unit tests only |
 | Tiles during calls | Tried on a real device; they follow the answer by about 15 s |
 | A wake phrase in another language | Never tried |
@@ -288,7 +292,34 @@ tools/  Dependency download, token entry.
   for them, so a Muse may not think of the screen. **What Muse may do > Teach Muse to use this screen** sends it a
   message saying what the Portal can show. Your Muse's own permission requests stay on the phone: the
   gadget protocol has no way to answer them.
-- **Night mode** only turns the light off; the device stays online and listening.
+- **Night mode** only turns the light off; the device stays online and listening. It wins over automatic
+  brightness: while the night is on, the backlight stays off.
+- **Automatic brightness** uses Android's light sensor (`Sensor.TYPE_LIGHT`) when the device has one.
+  The level is a smooth curve, not the raw reading, so a passing shadow does not flicker the screen,
+  and a lamp fades in over a few seconds. A shift (darker or brighter) is under **Screen > Brightness**.
+  An optional dark theme switches the home page to the black colours while the room stays dark; the
+  theme you chose is kept and comes back when the room brightens. Reading this sensor needs no
+  permission. Without the sensor the entry is hidden and the backlight is unchanged.
+
+### Light sensor
+
+Checked for this change: **not on a device.** There is no Portal 10" or Portal Mini attached here, so
+the table is what was found in public notes, not a measurement.
+
+| Model | Light sensor |
+|---|---|
+| Portal 10" | Not measured here. [portal-ha-bridge](https://github.com/RoadRunner-1024/portal-ha-bridge) reports an ambient-light sensor named `tcs34x0` (lux) for the Portal family, and says which sensors exist depends on the model. It does not publish a separate yes or no for the Portal 10". |
+| Portal Mini | Not measured here. The same notes group the Portal Mini with the other Portals and do not say this sensor is missing on it. |
+
+On a device, hold the bottom-left corner and open **Screen**. **Brightness** is listed only when
+Android reports a light sensor. From a computer:
+
+```bash
+adb shell dumpsys sensorservice
+```
+
+Look for `android.sensor.light` or a name such as `tcs34`.
+
 - **Handled by voice on the device**: during a call, a short sentence such as "turn it up", "stop the
   timer", "play the radio", "turn off the kitchen lights" (in French also "allume le salon"), "night mode" or "stop the alarm" is carried
   out by the Portal itself, which beeps and hangs up: a Muse does not always call the matching command.
