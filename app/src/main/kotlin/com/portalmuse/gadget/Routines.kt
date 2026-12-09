@@ -41,9 +41,18 @@ object Routines {
         main.post {
             val settings = Settings(app)
             val plan = plan(app, routine)
-            Log.i(TAG, "routine: ${routine.id}, set to $plan, bridge ${HueCenter.paired(app)}")
+            // The plan's text can name a scene id: log the choices, not that id.
+            Log.i(
+                TAG,
+                "routine: ${routine.id}, lights ${plan.lights}, radio ${plan.radio}, screen ${plan.screen}, " +
+                    "brief ${plan.brief}, home ${plan.homeScene != null}, bridge ${HueCenter.paired(app)}",
+            )
             if (plan.lights != LightsChoice.KEEP && HueCenter.paired(app) && (!byMuse || settings.lightsForMuse)) {
                 HueCenter.switch(app, null, plan.lights == LightsChoice.ON)
+            }
+            val scene = plan.homeScene
+            if (scene != null && HouseCenter.ready(app) && (!byMuse || settings.homeForMuse)) {
+                HouseCenter.launch(app, scene)
             }
             when (plan.radio) {
                 RadioChoice.PLAY -> RadioCenter.play(app, RadioCenter.last(app))

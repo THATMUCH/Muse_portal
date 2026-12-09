@@ -33,6 +33,7 @@ import com.portalmuse.core.DeviceDescription
 import com.portalmuse.core.DisplayCommands
 import com.portalmuse.core.FeedCommands
 import com.portalmuse.core.HomeCommands
+import com.portalmuse.core.HouseCommands
 import com.portalmuse.core.CountdownCommands
 import com.portalmuse.core.LightsCommands
 import com.portalmuse.core.LinkSession
@@ -175,7 +176,13 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
             } else {
                 emptyList()
             }
-            val extra = (home + lights + apps + bluetooth + camera).toTypedArray()
+            // Off until the person allows it, and only the scenes, scripts and switches they listed.
+            val house = if (settings.homeForMuse && HouseCenter.ready(context)) {
+                listOf(HouseCommands(HouseCenter.host(context)))
+            } else {
+                emptyList()
+            }
+            val extra = (home + lights + house + apps + bluetooth + camera).toTypedArray()
             val commands = DeviceCommands({ health(version) }, guide, *onScreen, *extra, capabilities = board())
             lateinit var session: LinkSession
             session = LinkSession(
