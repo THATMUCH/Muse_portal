@@ -14,8 +14,9 @@ import com.portalmuse.core.Backlight
  * stays in front and the screen stays "on" for Android, which therefore does not put the Portal to sleep; the
  * Muse session and "Hey Muse" carry on. No permission needed.
  *
- * [ambient] is the room's level, from the light sensor. It is used only while [dimmed] is false: night mode
- * stays in front of it.
+ * A gentle wake passes its own backlight. That wins over the night cover, so the screen can brighten while
+ * night mode is on. The room's automatic brightness is used only when neither is active, and night mode wins
+ * over that level.
  */
 class NightDimmer(
     private val activity: Activity,
@@ -27,28 +28,18 @@ class NightDimmer(
         visibility = View.GONE
     }
     private var painted: Float? = null
+    private var night = false
+    private var sunrise: Float? = null
 
     init {
         root.addView(veil, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
+    /** True while the night cover is showing. A sunrise is not this cover. */
     var dimmed = false
-        set(value) {
-            if (field == value) return
-            field = value
-            // Cover first when going dark, and repaint the colours before uncovering, so the change is not a flash.
-            if (value) {
-                veil.visibility = View.VISIBLE
-                paint()
-                onChanged()
-            } else {
-                onChanged()
-                paint()
-                veil.visibility = View.GONE
-            }
-        }
+        private set
 
-    /** Null leaves the system brightness. Ignored while [dimmed]. */
+    /** Null leaves the system brightness. Ignored while [dimmed] or during a sunrise. */
     var ambient: Float? = null
         set(value) {
             if (field == value) return
@@ -56,11 +47,45 @@ class NightDimmer(
             paint()
         }
 
+    /**
+     * [night] asks for the black cover. [brightness] is a sunrise backlight in 0..1; when it is set, the night
+     * cover stays down and the backlight follows the ramp instead of the night.
+     */
+    fun apply(night: Boolean, brightness: Float?) {
+        val nextCover = night && brightness == null
+        val same = this.night == night && sunrise == brightness && dimmed == nextCover
+        this.night = night
+        sunrise = brightness
+        if (same) {
+            paint()
+            return
+        }
+        // Cover first when going dark, and repaint the colours before uncovering, so the change is not a flash.
+        if (nextCover && !dimmed) {
+            dimmed = true
+            veil.visibility = View.VISIBLE
+            paint()
+            onChanged()
+        } else if (dimmed && !nextCover) {
+            dimmed = false
+            onChanged()
+            paint()
+            veil.visibility = View.GONE
+        } else {
+            dimmed = nextCover
+            veil.visibility = if (nextCover) View.VISIBLE else View.GONE
+            paint()
+        }
+    }
+
     private fun paint() {
-        val value = when (val choice = AmbientBrightness.backlight(dimmed, ambient)) {
-            Backlight.Off -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
-            Backlight.System -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            is Backlight.Level -> choice.brightness
+        val value = when {
+            sunrise != null -> sunrise!!.coerceIn(0f, 1f)
+            else -> when (val choice = AmbientBrightness.backlight(dimmed, ambient)) {
+                Backlight.Off -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+                Backlight.System -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                is Backlight.Level -> choice.brightness
+            }
         }
         if (painted == value) return
         painted = value
