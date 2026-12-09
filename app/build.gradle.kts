@@ -58,6 +58,12 @@ android {
 
     // The optional speech model for a wake phrase of one's own; see tools/prepare-wake-phrase.sh.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("third_party/vosk/assets"))
+    // Optional personal wake-verify model. Absent unless tools/prepare-wake-verify.sh copied one in.
+    // third_party/ is gitignored, so the model is not part of the repository.
+    val verifyAssets = rootProject.file("third_party/wake-verify/assets")
+    if (verifyAssets.isDirectory) {
+        sourceSets.getByName("main").assets.srcDir(verifyAssets)
+    }
 
     packaging {
         resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -69,4 +75,7 @@ dependencies {
     // The wake phrase of one's own: offline speech recognition (Apache 2.0) and the library it calls through.
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // Second-stage wake check, only after Vosk accepts and only when that setting is on.
+    // Apache 2.0. The model file itself is not shipped; see docs/wake-verify.md.
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }

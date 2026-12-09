@@ -5,6 +5,8 @@ import android.util.Log
 import com.portalmuse.core.PhraseSpotter
 import com.portalmuse.core.SpeechRecognizer
 import com.portalmuse.core.WakePhrase
+import com.portalmuse.core.WakeVerification
+import com.portalmuse.core.WakeVerifier
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
@@ -18,8 +20,8 @@ private const val NAME = "portal-model-name"
 private const val WORDS = "graph/Gr.fst"
 
 /**
- * A wake phrase chosen by the owner, recognized on the device with Vosk, with no training. Only built in when a
- * speech model was downloaded before the build (tools/prepare-wake-phrase.sh).
+ * A wake phrase chosen by the owner, recognized on the device with Vosk. An optional trained check can confirm
+ * it afterwards. Only built in when a speech model was downloaded before the build (tools/prepare-wake-phrase.sh).
  */
 object PhraseWake {
     /** Kept loaded: listening stops and starts again each time a panel opens. */
@@ -27,21 +29,53 @@ object PhraseWake {
 
     fun available(context: Context) = context.assets.list(ASSETS)?.isNotEmpty() == true
 
-    /** Blocking, a few seconds the first time; `null` if it cannot work here. */
-    fun detector(context: Context, phrase: String): WakeDetector? = try {
-        val model = load(context)
-        val grammar = WakePhrase.grammar(phrase, WakePhrase.language(name(context)))
-        // setWords(true) supplies the per-word confidences the wake gate requires. Partials are not trusted.
-        // The trained "Hey Muse" detector stays in WakeWordEngine.
-        Detector(PhraseSpotter(phrase, onDecision = { Trace.info(WakePhrase.logLine(it)) }) {
-            Vosk(Recognizer(model, 16_000f, grammar).apply { setWords(true) })
-        })
-    } catch (e: IOException) {
-        Log.e(TAG, "wake phrase: ${e.javaClass.simpleName}")
-        null
-    } catch (e: UnsatisfiedLinkError) {
-        Log.e(TAG, "wake phrase: library missing")
-        null
+    /**
+     * Blocking, a few seconds the first time; `null` if it cannot work here.
+     * [verifyThreshold] `null` leaves Vosk alone. A value turns on the trained check: without a compatible
+     * model the phrase does not open a call.
+     */
+    fun detector(context: Context, phrase: String, verifyThreshold: Float? = null): WakeDetector? {
+        var openedVerifier: WakeVerifier? = null
+        return try {
+            val model = load(context)
+            val grammar = WakePhrase.grammar(phrase, WakePhrase.language(name(context)))
+            val verify = verifyThreshold?.let { WakeVerification.threshold(it) }
+            val opened = if (verify == null) null else WakeModel.open(context)
+            openedVerifier = (opened as? WakeModel.Opened.Ready)?.verifier
+            if (verify != null && opened != null) {
+                val state = when (opened) {
+                    is WakeModel.Opened.Ready -> "model ready"
+                    WakeModel.Opened.Missing -> "model missing"
+                    WakeModel.Opened.Incompatible -> "model incompatible"
+                }
+                Trace.info(WakeVerification.listeningLine(state, verify))
+            }
+            // setWords(true) supplies the per-word confidences the wake gate requires. Partials are not trusted.
+            // The trained "Hey Muse" detector stays in WakeWordEngine.
+            Detector(PhraseSpotter(
+                phrase,
+                onDecision = { Trace.info(WakePhrase.logLine(it)) },
+                verifier = openedVerifier,
+                verify = verify != null,
+                verifyThreshold = verify ?: WakeVerification.DEFAULT_THRESHOLD,
+                onVerify = { Trace.note(it) },
+                verifyUnavailable = if (opened is WakeModel.Opened.Incompatible) {
+                    WakeVerification.MODEL_INCOMPATIBLE
+                } else {
+                    WakeVerification.MODEL_MISSING
+                },
+            ) {
+                Vosk(Recognizer(model, 16_000f, grammar).apply { setWords(true) })
+            })
+        } catch (e: IOException) {
+            openedVerifier?.close()
+            Log.e(TAG, "wake phrase: ${e.javaClass.simpleName}")
+            null
+        } catch (e: UnsatisfiedLinkError) {
+            openedVerifier?.close()
+            Log.e(TAG, "wake phrase: library missing")
+            null
+        }
     }
 
     /** Blocking. The words of [phrase] the model cannot recognize; none if the model cannot tell. */

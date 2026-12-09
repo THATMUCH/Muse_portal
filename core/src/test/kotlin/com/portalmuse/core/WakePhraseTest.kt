@@ -54,6 +54,21 @@ class WakePhraseTest {
         }
     }
 
+    @Test fun aWakeRecordsWhereThePhraseStarts() {
+        val withStart = """{"result":[
+            {"word":"dis","conf":1.0,"start":0.25,"end":0.6},
+            {"word":"phobos","conf":1.0,"start":0.6,"end":1.1}
+        ]}"""
+        val accepted = WakePhrase.decide(withStart, "dis phobos") as WakeDecision.Accepted
+        assertEquals(0.25, accepted.startSeconds, 0.001)
+        assertEquals(1.1, accepted.endSeconds, 0.001)
+        val estimated = WakePhrase.decide(
+            answer(Triple("dis", 1.0, 1.1), Triple("phobos", 1.0, 1.5)),
+            "dis phobos",
+        ) as WakeDecision.Accepted
+        assertEquals(0.70, estimated.startSeconds, 0.001)
+    }
+
     @Test fun onlyAnExactConfidentPhraseWakes() {
         val phrase = "dis phobos"
         val exact = answer(Triple("dis", 0.80, 0.4), Triple("phobos", 0.80, 0.9))

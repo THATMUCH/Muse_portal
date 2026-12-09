@@ -12,7 +12,9 @@ import com.portalmuse.core.Theme
 import com.portalmuse.core.Widget
 import com.portalmuse.core.Routine
 import com.portalmuse.core.WakePhrase
+import com.portalmuse.core.WakeVerification
 import com.portalmuse.core.tr
+import kotlin.math.abs
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -44,6 +46,29 @@ private val SENSITIVITIES = listOf(
         "vous entend mieux, mais environ trois fois plus de fausses alertes",
     ),
 )
+private data class VerifyChoice(val threshold: Float, val name: String, val detail: String)
+
+private val VERIFY_CHOICES = listOf(
+    VerifyChoice(
+        WakeVerification.THRESHOLD_STRICT,
+        tr("strict", "strict"),
+        tr("fewer false wakes", "moins de faux réveils"),
+    ),
+    VerifyChoice(
+        WakeVerification.THRESHOLD_NORMAL,
+        tr("normal", "normal"),
+        tr("the default", "le réglage par défaut"),
+    ),
+    VerifyChoice(
+        WakeVerification.THRESHOLD_SENSITIVE,
+        tr("sensitive", "sensible"),
+        tr(
+            "hears you better, and may wake by mistake more often",
+            "vous entend mieux, et peut se déclencher plus souvent par erreur",
+        ),
+    ),
+)
+
 private const val LOCATION_PERMISSION_REQUEST = 10
 private const val CAMERA_PERMISSION_REQUEST = 11
 
@@ -134,6 +159,19 @@ class MaintenanceMenu(
             )
             if (settings.wakeWord && PhraseWake.available(activity)) {
                 add(Entry(tr("Wake words: ${settings.wakeName}", "Mot de réveil : ${settings.wakeName}"), ::chooseWake))
+            }
+            if (settings.wakeWord && settings.wakePhrase != null && PhraseWake.available(activity)) {
+                add(Entry(tr(
+                    "Trained check: ${if (settings.wakeVerify) "on" else "off"}",
+                    "Vérification entraînée : ${if (settings.wakeVerify) "activée" else "désactivée"}",
+                ), ::toggleWakeVerify))
+                if (settings.wakeVerify) {
+                    val choice = verifyChoice()
+                    add(Entry(tr(
+                        "Trained-check threshold: ${choice.name}",
+                        "Seuil de la vérification : ${choice.name}",
+                    ), ::chooseVerifyThreshold))
+                }
             }
             // The sensitivity setting belongs to the "Hey Muse" detector.
             if (settings.wakeWord && settings.wakePhrase == null) {
@@ -772,6 +810,59 @@ class MaintenanceMenu(
         dialog().setTitle(tr("“Hey Muse” sensitivity", "Sensibilité de « Hey Muse »"))
             .setSingleChoiceItems(labels.toTypedArray(), settings.wakeSensitivity) { shown, which ->
                 settings.wakeSensitivity = which
+                shown.dismiss()
+                onWakeWordChanged()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
+    }
+
+    private fun verifyChoice(): VerifyChoice {
+        var best = VERIFY_CHOICES.first()
+        var distance = Float.MAX_VALUE
+        for (choice in VERIFY_CHOICES) {
+            val gap = abs(choice.threshold - settings.wakeVerifyThreshold)
+            if (gap < distance) {
+                distance = gap
+                best = choice
+            }
+        }
+        return best
+    }
+
+    private fun toggleWakeVerify() {
+        if (settings.wakeVerify) {
+            settings.wakeVerify = false
+            onWakeWordChanged()
+            voiceMenu()
+            return
+        }
+        confirm(
+            tr("Check the phrase with a trained model?", "Vérifier la phrase avec un modèle entraîné ?"),
+            tr(
+                "Vosk still has to hear the phrase. A small model trained for it then has to agree, or the call " +
+                    "does not open. With no compatible model on this device, the phrase does not wake at all. " +
+                    "The model stays on the device and is not part of the app. Turn this off to use Vosk alone.",
+                "Vosk doit toujours entendre la phrase. Un petit modèle entraîné pour elle doit ensuite " +
+                    "confirmer, sinon l'appel ne s'ouvre pas. Sans modèle compatible sur cet appareil, la phrase " +
+                    "ne réveille plus du tout. Le modèle reste sur l'appareil et ne fait pas partie de " +
+                    "l'application. Désactivez pour revenir à Vosk seul.",
+            ),
+            tr("Enable", "Activer"),
+        ) {
+            settings.wakeVerify = true
+            onWakeWordChanged()
+            voiceMenu()
+        }
+    }
+
+    private fun chooseVerifyThreshold() {
+        val labels = VERIFY_CHOICES.map { choice ->
+            choice.name.replaceFirstChar(Char::uppercase) + tr(": ", " : ") + choice.detail
+        }
+        dialog().setTitle(tr("Trained-check threshold", "Seuil de la vérification"))
+            .setSingleChoiceItems(labels.toTypedArray(), VERIFY_CHOICES.indexOf(verifyChoice())) { shown, which ->
+                settings.wakeVerifyThreshold = VERIFY_CHOICES[which].threshold
                 shown.dismiss()
                 onWakeWordChanged()
             }

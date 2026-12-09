@@ -10,6 +10,7 @@ The published app contains the following work of others, besides what [NOTICE](N
 | [Vosk](https://github.com/alphacep/vosk-api) with [Kaldi](https://github.com/kaldi-asr/kaldi) and [OpenFst](https://www.openfst.org/) | Apache 2.0 |
 | [Vosk French model](https://alphacephei.com/vosk/models) `vosk-model-small-fr-0.22` | Apache 2.0 |
 | [Java Native Access](https://github.com/java-native-access/jna) | Apache 2.0 or LGPL 2.1, used here under Apache 2.0 |
+| [TensorFlow Lite](https://www.tensorflow.org/lite) `org.tensorflow:tensorflow-lite:2.16.1` | Apache 2.0. Interpreter for an optional personal wake-phrase model. The model is not part of this repository. |
 | [OkHttp and Okio](https://square.github.io/okhttp/), Square | Apache 2.0 |
 | [Kotlin standard library](https://kotlinlang.org/), JetBrains | Apache 2.0 |
 | [Material Icons](https://fonts.google.com/icons), Google | Apache 2.0 |
