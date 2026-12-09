@@ -18,13 +18,18 @@ import android.widget.Toast
 import com.portalmuse.core.DiagEntry
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.DiagLevel
+import com.portalmuse.core.DiagnosticsPolicy
 import com.portalmuse.core.tr
 
 /**
  * Live diagnostics: the last lines of the network, the voice path and Muse's replies. Opens from the
- * maintenance menu, and on its own when a line is an error. Nothing said, and no token, is in the lines.
+ * maintenance menu, and, if the setting is on, on its own when a line is an error. Nothing said, and no token, is in the lines.
  */
-class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
+class DiagnosticsPanel(
+    private val activity: Activity,
+    root: FrameLayout,
+    private val revealOnError: () -> Boolean,
+) {
     private var pinned = false
     private val body = TextView(activity).apply {
         textSize = 16f
@@ -53,7 +58,7 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
 
     private val listener: (DiagEntry) -> Unit = { entry ->
         render()
-        if (entry.level == DiagLevel.ERROR) reveal()
+        if (DiagnosticsPolicy.revealsPanel(entry.level, revealOnError())) reveal()
     }
 
     init {

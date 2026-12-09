@@ -196,7 +196,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         tiles = TilesPanel(this, root) { panelsChanged() }
         wakeUp = AlarmPanel(this, root) { panelsChanged() }
         notices = Notices(this, root) { refreshAmbience() }
-        diagnostics = DiagnosticsPanel(this, root)
+        diagnostics = DiagnosticsPanel(this, root) { settings.diagnosticsOnError }
         root.addView(pairingBanner)
         wakeHint = TextView(this).apply {
             text = tr("Say “Hey Muse”", "Dites « Hey Muse »")

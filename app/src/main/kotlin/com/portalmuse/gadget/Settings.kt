@@ -67,6 +67,11 @@ class Settings(context: Context) {
     fun tilesSession(): String = prefs.getString("tiles_session", null) ?: java.util.UUID.randomUUID().toString()
         .also { prefs.edit().putString("tiles_session", it).apply() }
 
+    /** Errors open the diagnostics panel on their own, over the home screen. Off: they stay in the list and in logcat. */
+    var diagnosticsOnError: Boolean
+        get() = prefs.getBoolean("diagnostics_on_error", false)
+        set(value) = prefs.edit().putBoolean("diagnostics_on_error", value).apply()
+
     /** Short sounds in video calls: your turn, not understood. */
     var callSounds: Boolean
         get() = prefs.getBoolean("call_sounds", true)

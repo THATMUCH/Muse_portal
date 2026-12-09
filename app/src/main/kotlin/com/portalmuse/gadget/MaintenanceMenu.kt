@@ -95,7 +95,7 @@ class MaintenanceMenu(
     private fun yes(value: Boolean) = if (value) tr("yes", "oui") else tr("no", "non")
 
     /** Nine sections; each setting shows its state, and a touch changes it. */
-    fun show() = list(
+    fun show(): Unit = list(
         "Maintenance",
         listOf(
             Entry(tr("Voice and calls", "Voix et appels"), ::voiceMenu),
@@ -105,6 +105,13 @@ class MaintenanceMenu(
             Entry("Routines", ::routinesMenu),
             Entry(tr("Muse connection", "Connexion à Muse"), ::connectionMenu),
             Entry(tr("Diagnostics", "Diagnostic"), onDiagnostics),
+            Entry(tr(
+                "Show diagnostics when an error happens: ${yes(settings.diagnosticsOnError)}",
+                "Afficher le diagnostic en cas d'erreur : ${yes(settings.diagnosticsOnError)}",
+            )) {
+                settings.diagnosticsOnError = !settings.diagnosticsOnError
+                show()
+            },
             Entry(tr("Update the app", "Mettre à jour l'application"), ::checkUpdate),
             Entry(tr("Information", "Informations"), ::showInfo),
             Entry(tr("Leave the kiosk", "Quitter le kiosque")) { activity.finishAndRemoveTask() },
