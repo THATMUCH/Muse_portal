@@ -73,8 +73,10 @@
   #timers button { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 32px;
                    min-height: 64px; padding: 0 24px; font-size: 19px; color: var(--muted); }
   #timers b { font-size: 32px; font-weight: 400; color: #fff; font-variant-numeric: tabular-nums; }
-  .has-timers #time, .has-lights #time, .has-countdowns #time { font-size: calc(min(14vw, 21vh) / var(--scale)); }
-  .has-timers.has-lights #time, .has-timers.has-countdowns #time, .has-lights.has-countdowns #time {
+  .has-timers #time, .has-lights #time, .has-scenes #time, .has-countdowns #time {
+    font-size: calc(min(14vw, 21vh) / var(--scale)); }
+  .has-timers.has-lights #time, .has-timers.has-countdowns #time, .has-lights.has-countdowns #time,
+  .has-timers.has-scenes #time, .has-lights.has-scenes #time, .has-scenes.has-countdowns #time {
     font-size: calc(min(12vw, 17vh) / var(--scale)); }
   #chips { display: flex; gap: 12px; flex-wrap: wrap; }
   #chips:not(:empty) { margin-top: 20px; }
@@ -95,10 +97,10 @@
   .card button svg { width: 22px; height: 22px; }
   .card button:active { background: #3a3a3c; }
 
-  #lights { display: flex; gap: 12px; flex-wrap: wrap; }
-  #lights:not(:empty) { margin-top: 20px; }
-  #lights button { background: var(--surface); border-radius: 32px; min-height: 64px; padding: 0 22px; font-size: 20px;
-                   color: var(--muted); }
+  #lights, #scenes { display: flex; gap: 12px; flex-wrap: wrap; }
+  #lights:not(:empty), #scenes:not(:empty) { margin-top: 20px; }
+  #lights button, #scenes button { background: var(--surface); border-radius: 32px; min-height: 64px;
+                                   padding: 0 22px; font-size: 20px; color: var(--muted); }
   #lights button.on { background: #f5c451; color: #000; }
 
   #countdowns { display: flex; gap: 24px; flex-wrap: wrap; font-size: 20px; color: #aeaeb2; }
@@ -138,7 +140,7 @@
     .line { justify-content: center; }
     #time { font-size: calc(28vw / var(--scale)); }
     .muse { width: 40vw; }
-    #timers, #chips, #lights, #countdowns { justify-content: center; }
+    #timers, #chips, #lights, #scenes, #countdowns { justify-content: center; }
     #shortcuts button { padding: 0 14px; font-size: 17px; }
   }
 </style>
@@ -157,6 +159,7 @@
       <div id="timers" hidden></div>
       <div id="chips"></div>
       <div id="lights"></div>
+      <div id="scenes"></div>
       <div id="countdowns"></div>
     </div>
     <div class="muse">
@@ -482,6 +485,15 @@ window.setLights = (list) => {
     return button;
   }));
   document.body.classList.toggle("has-lights", list.length > 0);
+};
+window.setScenes = (list) => {
+  byId("scenes").replaceChildren(...list.map((scene, index) => {
+    const button = element("button", "", scene.name);
+    button.type = "button";
+    button.addEventListener("click", () => { location.href = "portal-scene:" + index; });
+    return button;
+  }));
+  document.body.classList.toggle("has-scenes", list.length > 0);
 };
 
 // Timers: the countdown is shown here, a touch asks the app to cancel.

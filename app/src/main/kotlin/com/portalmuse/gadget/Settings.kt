@@ -1,6 +1,7 @@
 package com.portalmuse.gadget
 
 import android.content.Context
+import com.portalmuse.core.HomeIds
 import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Identity
@@ -151,6 +152,36 @@ class Settings(context: Context) {
     var lightsForMuse: Boolean
         get() = prefs.getBoolean("lights_for_muse", true)
         set(value) = prefs.edit().putBoolean("lights_for_muse", value).apply()
+
+    /**
+     * Whether Muse may run the Home Assistant allow list. Off until the person allows it, and still nothing
+     * is called until an address, a token and an allow list exist.
+     */
+    var homeForMuse: Boolean
+        get() = prefs.getBoolean("home_for_muse", false)
+        set(value) = prefs.edit().putBoolean("home_for_muse", value).apply()
+
+    /** Scene, script and switch ids the person chose. Anything else is dropped. */
+    var homeAllowed: Set<String>
+        get() = prefs.getStringSet("home_allowed", null).orEmpty().filter(HomeIds::isAllowed).toSet()
+        set(value) {
+            val kept = value.filter(HomeIds::isAllowed).toSet()
+            val buttons = prefs.getStringSet("home_buttons", null).orEmpty().filter { HomeIds.isScene(it) && it in kept }
+            prefs.edit().putStringSet("home_allowed", kept).putStringSet("home_buttons", buttons.toSet()).apply()
+        }
+
+    /** Scenes from [homeAllowed] with a button on the home page. */
+    var homeButtons: Set<String>
+        get() {
+            val allowed = homeAllowed
+            return prefs.getStringSet("home_buttons", null).orEmpty()
+                .filter { HomeIds.isScene(it) && it in allowed }.toSet()
+        }
+        set(value) {
+            val allowed = homeAllowed
+            prefs.edit().putStringSet("home_buttons", value.filter { HomeIds.isScene(it) && it in allowed }.toSet())
+                .apply()
+        }
 
     var bluetoothAllowed: Boolean
         get() = prefs.getBoolean("bluetooth_allowed", false)

@@ -28,6 +28,11 @@ import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.portalmuse.core.HomeEntity
+import com.portalmuse.core.HomeKind
+import com.portalmuse.core.HomeTarget
+import com.portalmuse.core.HomeToken
+import com.portalmuse.core.HouseCatalog
 import com.portalmuse.core.NightSettings
 import com.portalmuse.core.SdkToken
 import java.text.DateFormat
@@ -58,7 +63,8 @@ private val TEACH_SCREEN = tr(
         "when I ask from my phone or computer), display.open_url to continue a page, alarm.set to wake me, " +
         "radio.play for the radio, lights.set for the lights if you have it. In calls, show the facts you say " +
         "with display.tiles; display.recipe for a recipe, countdown.set for dates and birthdays, routine.run " +
-        "when I say good morning, good night or that I am leaving.",
+        "when I say good morning, good night or that I am leaving. home.list and home.run are for a Home " +
+        "Assistant scene, script or switch on the allow list, if you have them.",
     "Retiens ceci : le gadget Portal Muse est un écran tactile de 10 pouces " +
         "posé chez moi. Ses appels te sont annoncés comme venant d'un accessoire portable, mais il a un grand écran. " +
         "Quand je te parle depuis lui ou que je dis « sur le Portal », utilise ses commandes plutôt que mon " +
@@ -71,7 +77,8 @@ private val TEACH_SCREEN = tr(
         "alarm.set pour me réveiller, radio.play pour la radio, lights.set pour les lumières si tu l'as. " +
         "En appel, montre les informations que tu dis avec display.tiles. display.recipe pour une recette, " +
         "countdown.set pour les dates et anniversaires, routine.run quand je dis bonjour la maison, bonne " +
-        "nuit ou que je pars.",
+        "nuit ou que je pars. home.list et home.run servent à une scène, un script ou un interrupteur Home " +
+        "Assistant de la liste autorisée, si tu les as.",
 )
 
 /** The kiosk's maintenance menu. [reload] reloads the dashboard. */
@@ -94,7 +101,7 @@ class MaintenanceMenu(
 
     private fun yes(value: Boolean) = if (value) tr("yes", "oui") else tr("no", "non")
 
-    /** Nine sections; each setting shows its state, and a touch changes it. */
+    /** Each setting shows its state, and a touch changes it. */
     fun show() = list(
         "Maintenance",
         listOf(
@@ -102,6 +109,7 @@ class MaintenanceMenu(
             Entry(tr("What Muse may do", "Ce que Muse peut faire"), ::rightsMenu),
             Entry(tr("Screen", "Écran"), ::screenMenu),
             Entry(tr("Philips Hue lights", "Lumières Philips Hue"), ::lightsMenu),
+            Entry("Home Assistant", ::homeMenu),
             Entry("Routines", ::routinesMenu),
             Entry(tr("Muse connection", "Connexion à Muse"), ::connectionMenu),
             Entry(tr("Diagnostics", "Diagnostic"), onDiagnostics),
@@ -235,6 +243,14 @@ class MaintenanceMenu(
                     "Bluetooth : ${yes(settings.bluetoothAllowed)}",
                 )) {
                     if (settings.bluetoothAllowed) allowBluetooth(false) else enableBluetooth()
+                },
+            )
+            add(
+                Entry(tr(
+                    "Home: ${yes(settings.homeForMuse)}",
+                    "Maison : ${yes(settings.homeForMuse)}",
+                )) {
+                    if (settings.homeForMuse) allowHome(false) else enableHome()
                 },
             )
             val known = settings.bluetoothDevices.size
@@ -425,11 +441,19 @@ class MaintenanceMenu(
     )
 
     /** One routine: a touch moves a setting to its next value. */
-    private fun routineMenu(routine: Routine) {
+    private fun routineMenu(routine: Routine, fetch: Boolean = true) {
         val plan = Routines.plan(activity, routine)
+        // The saved scene is an id. Read its name once, and do not write the id to the log.
+        if (fetch && plan.homeScene != null && HouseCenter.label(plan.homeScene) == null && HouseCenter.ready(activity)) {
+            thread(name = "home-names") {
+                HouseCenter.lookup(activity)
+                activity.runOnUiThread { if (!activity.isFinishing) routineMenu(routine, fetch = false) }
+            }
+            return
+        }
         fun change(next: RoutinePlan) {
             Routines.save(activity, routine, next)
-            routineMenu(routine)
+            routineMenu(routine, fetch = false)
         }
         val lights = when (plan.lights) {
             LightsChoice.ON -> tr("switch on", "allumer")
@@ -461,6 +485,9 @@ class MaintenanceMenu(
                 },
                 Entry(tr("Tiles from Muse: ${yes(plan.brief)}", "Tuiles de Muse : ${yes(plan.brief)}")) {
                     change(plan.copy(brief = !plan.brief))
+                },
+                Entry(tr("Home scene: ${sceneLabel(plan)}", "Scène maison : ${sceneLabel(plan)}")) {
+                    chooseRoutineScene(routine, plan)
                 },
                 Entry(tr("Try it now", "Essayer maintenant")) { Routines.run(activity, routine) },
             ),
@@ -544,6 +571,265 @@ class MaintenanceMenu(
     ) {
         HueCenter.forget(activity)
         service(GadgetService.ACTION_PAIRING_CHANGED)
+    }
+
+    private fun homeMenu(): Unit = list(
+        "Home Assistant",
+        buildList {
+            val target = HouseCenter.target(activity)
+            val address = target?.toString() ?: tr("not set", "non définie")
+            add(Entry(tr("Address: $address", "Adresse : $address"), ::editHomeAddress))
+            add(Entry(tr(
+                "Token: ${HouseCenter.fingerprint(activity)}",
+                "Jeton : ${HouseCenter.fingerprint(activity)}",
+            ), ::editHomeToken))
+            if (HouseCenter.ready(activity)) {
+                add(Entry(tr(
+                    "Allow scenes, scripts and switches (${settings.homeAllowed.size})",
+                    "Autoriser scènes, scripts et interrupteurs (${settings.homeAllowed.size})",
+                ), ::chooseAllowed))
+                add(Entry(tr(
+                    "Scene buttons on the home page (${settings.homeButtons.size})",
+                    "Boutons de scènes sur l'accueil (${settings.homeButtons.size})",
+                ), ::chooseSceneButtons))
+            }
+            if (target != null || HouseCenter.hasToken(activity)) {
+                add(Entry(tr("Forget Home Assistant", "Oublier Home Assistant"), ::forgetHome))
+            }
+        },
+    )
+
+    private fun editHomeAddress() {
+        val builder = dialog()
+        val input = EditText(builder.context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "192.168.1.20:8123"
+            setText(HouseCenter.target(activity)?.toString().orEmpty())
+            setSingleLine()
+        }
+        builder
+            .setTitle(tr("Home Assistant address", "Adresse de Home Assistant"))
+            .setMessage(tr(
+                "A private IP address only, for example 192.168.1.20:8123. Start with https:// if it uses that.",
+                "Une adresse IP privée seulement, par exemple 192.168.1.20:8123. Commencez par https:// s'il l'utilise.",
+            ))
+            .setView(input)
+            .setPositiveButton(tr("Save", "Enregistrer")) { _, _ ->
+                val target = HomeTarget.parse(input.text.toString())
+                if (target == null) {
+                    toast(tr(
+                        "Give a home network address, such as 192.168.1.20:8123.",
+                        "Indiquez une adresse du réseau local, par exemple 192.168.1.20:8123.",
+                    ))
+                } else if (HouseCenter.saveTarget(activity, target)) {
+                    toast(tr("Address saved.", "Adresse enregistrée."))
+                    homeMenu()
+                } else {
+                    toast(tr("Encrypted storage failed.", "Échec du stockage chiffré."))
+                }
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
+    }
+
+    /** The token is masked, never shown again or logged. */
+    private fun editHomeToken() {
+        if (HouseCenter.target(activity) == null) {
+            toast(tr("Set the address first.", "Indiquez d'abord l'adresse."))
+            return
+        }
+        val builder = dialog()
+        val input = EditText(builder.context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            hint = tr("Long-lived access token", "Jeton d'accès longue durée")
+            setSingleLine()
+        }
+        builder
+            .setTitle(tr("Home Assistant token", "Jeton Home Assistant"))
+            .setMessage(tr(
+                "A long-lived token from Home Assistant. It is encrypted on this device and never shown again.\n" +
+                    "Current token: ${HouseCenter.fingerprint(activity)}.",
+                "Un jeton longue durée de Home Assistant. Il est chiffré sur cet appareil et n'est plus affiché.\n" +
+                    "Jeton actuel : ${HouseCenter.fingerprint(activity)}.",
+            ))
+            .setView(input)
+            .setPositiveButton(tr("Save", "Enregistrer")) { _, _ ->
+                val token = input.text.toString().trim()
+                if (!HomeToken.isValid(token)) {
+                    toast(tr(
+                        "Token not saved: unexpected format (${token.length} characters).",
+                        "Jeton non enregistré : format inattendu (${token.length} caractères).",
+                    ))
+                    return@setPositiveButton
+                }
+                val wasReady = HouseCenter.ready(activity)
+                if (!HouseCenter.saveToken(activity, token)) {
+                    toast(tr("Encrypted storage failed.", "Échec du stockage chiffré."))
+                    return@setPositiveButton
+                }
+                toast(tr("Token saved.", "Jeton enregistré."))
+                if (settings.homeForMuse && wasReady != HouseCenter.ready(activity)) {
+                    service(GadgetService.ACTION_PAIRING_CHANGED)
+                }
+                homeMenu()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .apply {
+                if (HouseCenter.hasToken(activity)) {
+                    setNeutralButton(tr("Erase", "Effacer")) { _, _ ->
+                        val wasReady = HouseCenter.ready(activity)
+                        HouseCenter.clearToken(activity)
+                        if (settings.homeForMuse && wasReady) service(GadgetService.ACTION_PAIRING_CHANGED)
+                        toast(tr("Token erased.", "Jeton effacé."))
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun chooseAllowed() = withHouse { catalog ->
+        val entities = catalog.entities
+        if (entities.isEmpty()) {
+            toast(tr("Nothing to allow yet.", "Rien à autoriser pour l'instant."))
+            return@withHouse
+        }
+        val chosen = settings.homeAllowed
+        checklist(
+            tr("What Muse may run", "Ce que Muse peut lancer"),
+            entities.map(::houseLabel),
+            BooleanArray(entities.size) { entities[it].id in chosen },
+        ) { ticked ->
+            settings.homeAllowed = entities.filterIndexed { index, _ -> ticked[index] }.map { it.id }.toSet()
+            for (routine in Routine.entries) {
+                val plan = Routines.plan(activity, routine)
+                val scene = plan.homeScene
+                if (scene != null && scene !in settings.homeAllowed) {
+                    Routines.save(activity, routine, plan.copy(homeScene = null))
+                }
+            }
+            onHomeChanged(false)
+        }
+    }
+
+    private fun chooseSceneButtons() = withHouse { catalog ->
+        val scenes = catalog.entities.filter { it.kind == HomeKind.SCENE && it.id in settings.homeAllowed }
+        if (scenes.isEmpty()) {
+            toast(tr("Allow a scene first.", "Autorisez d'abord une scène."))
+            return@withHouse
+        }
+        val chosen = settings.homeButtons
+        checklist(
+            tr("Scene buttons", "Boutons de scènes"),
+            scenes.map { it.name },
+            BooleanArray(scenes.size) { scenes[it].id in chosen },
+        ) { ticked ->
+            settings.homeButtons = scenes.filterIndexed { index, _ -> ticked[index] }.map { it.id }.toSet()
+            onHomeChanged(false)
+        }
+    }
+
+    private fun chooseRoutineScene(routine: Routine, plan: RoutinePlan) {
+        if (!HouseCenter.ready(activity)) {
+            toast(tr(
+                "Set the Home Assistant address and token first.",
+                "Indiquez d'abord l'adresse et le jeton Home Assistant.",
+            ))
+            return
+        }
+        withHouse { catalog ->
+            val scenes = catalog.entities.filter { it.kind == HomeKind.SCENE && it.id in settings.homeAllowed }
+            if (scenes.isEmpty()) {
+                toast(tr("Allow a scene first.", "Autorisez d'abord une scène."))
+                return@withHouse
+            }
+            val names = arrayOf(tr("None", "Aucune"), *scenes.map { it.name }.toTypedArray())
+            val selected = scenes.indexOfFirst { it.id == plan.homeScene }.let { if (it < 0) 0 else it + 1 }
+            dialog()
+                .setTitle(tr("Home scene", "Scène maison"))
+                .setSingleChoiceItems(names, selected) { shown, which ->
+                    Routines.save(activity, routine, plan.copy(homeScene = scenes.getOrNull(which - 1)?.id))
+                    shown.dismiss()
+                    routineMenu(routine, fetch = false)
+                }
+                .setNegativeButton(tr("Cancel", "Annuler"), null)
+                .show()
+        }
+    }
+
+    private fun sceneLabel(plan: RoutinePlan): String {
+        val id = plan.homeScene ?: return tr("none", "aucune")
+        return HouseCenter.label(id) ?: tr("chosen", "choisie")
+    }
+
+    private fun houseLabel(entity: HomeEntity): String {
+        val kind = when (entity.kind) {
+            HomeKind.SCENE -> tr("Scene", "Scène")
+            HomeKind.SCRIPT -> "Script"
+            HomeKind.SWITCH -> tr("Switch", "Interrupteur")
+        }
+        return "$kind · ${entity.name}"
+    }
+
+    private fun withHouse(done: (HouseCatalog) -> Unit) {
+        toast(tr("Asking Home Assistant…", "Interrogation de Home Assistant…"))
+        thread(name = "home-catalog") {
+            val outcome = HouseCenter.lookup(activity)
+            activity.runOnUiThread {
+                if (activity.isFinishing) return@runOnUiThread
+                when (outcome) {
+                    is HouseLookup.Found -> {
+                        if (outcome.catalog.truncated) {
+                            toast(tr(
+                                "Only 40 of each kind are shown.",
+                                "Seuls 40 de chaque sorte sont affichés.",
+                            ))
+                        }
+                        done(outcome.catalog)
+                    }
+                    HouseLookup.Refused -> toast(HouseCenter.refused())
+                    HouseLookup.Unreachable -> toast(HouseCenter.unreachable())
+                }
+            }
+        }
+    }
+
+    private fun forgetHome() = confirm(
+        tr("Forget Home Assistant?", "Oublier Home Assistant ?"),
+        tr(
+            "The address, the token and the allow list are erased from this device.",
+            "L'adresse, le jeton et la liste autorisée sont effacés de cet appareil.",
+        ),
+        tr("Forget", "Oublier"),
+    ) {
+        val drop = settings.homeForMuse && HouseCenter.ready(activity)
+        HouseCenter.forget(activity)
+        onHomeChanged(false)
+        if (drop) service(GadgetService.ACTION_PAIRING_CHANGED)
+    }
+
+    private fun enableHome() = confirm(
+        tr("Allow Muse to use the home?", "Autoriser Muse à utiliser la maison ?"),
+        tr(
+            "Muse will be able to see and run only the scenes, scripts and switches you allow under Home " +
+                "Assistant. The rest of the house stays hidden. You can turn this off here.",
+            "Muse pourra voir et lancer seulement les scènes, scripts et interrupteurs que vous autorisez " +
+                "dans Home Assistant. Le reste de la maison lui reste invisible. Vous pouvez le refuser ici.",
+        ),
+        tr("Allow", "Autoriser"),
+    ) { allowHome(true) }
+
+    /** The session reopens so Muse gains, or loses, home.list and home.run. */
+    private fun allowHome(allowed: Boolean) {
+        settings.homeForMuse = allowed
+        service(GadgetService.ACTION_PAIRING_CHANGED)
+        toast(if (allowed) {
+            tr("Muse may use the home.", "Muse peut utiliser la maison.")
+        } else {
+            tr("Muse may no longer use the home.", "Muse ne peut plus utiliser la maison.")
+        })
     }
 
     private fun connectionMenu(): Unit = list(

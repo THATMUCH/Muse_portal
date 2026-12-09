@@ -1,6 +1,7 @@
 package com.portalmuse.gadget
 
 import com.portalmuse.core.Countdown
+import com.portalmuse.core.HomeEntity
 import com.portalmuse.core.RecipeMove
 import com.portalmuse.core.Room
 import com.portalmuse.core.Routine
@@ -66,6 +67,7 @@ private const val TIMER_SCHEME = "portal-timer"
 private const val CARD_SCHEME = "portal-card"
 private const val CHIP_SCHEME = "portal-chip"
 private const val LIGHT_SCHEME = "portal-light"
+private const val SCENE_SCHEME = "portal-scene"
 /** How often the home page asks the bridge for the state of its buttons. */
 private const val HOME_LIGHTS_MS = 30_000L
 private const val NEWS_IDLE_MINUTES = 5
@@ -118,6 +120,8 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** The rooms behind the home page's light buttons, in their order. */
     private var homeLights = emptyList<Room>()
     private var homeLightsAt = 0L
+    /** The scenes behind the home page's scene buttons, in their order. */
+    private var homeScenes = emptyList<HomeEntity>()
     private var resumed = false
     private val avatarChanged: () -> Unit = {
         showAvatarOnHome()
@@ -301,6 +305,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         showLayoutOnHome()
         showCountdownsOnHome()
         showLightsOnHome()
+        showScenesOnHome()
         ticker.run()
     }
 
@@ -535,6 +540,34 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
     }
 
+    /** Scene buttons. They do not toggle: a touch runs the scene. */
+    private fun showScenesOnHome() {
+        if (!::web.isInitialized || web.url != Settings.WELCOME_URL) return
+        val chosen = settings.homeButtons
+        if (chosen.isEmpty() || !HouseCenter.ready(this)) return drawHomeScenes(emptyList())
+        thread(name = "home-scenes") {
+            val scenes = try {
+                HouseCenter.buttons(applicationContext)
+            } catch (e: IOException) {
+                null
+            }
+            web.post {
+                if (web.url == Settings.WELCOME_URL && scenes != null) drawHomeScenes(scenes)
+            }
+        }
+    }
+
+    private fun drawHomeScenes(scenes: List<HomeEntity>) {
+        homeScenes = scenes
+        val list = JSONArray(scenes.map { JSONObject().put("name", it.name) })
+        web.evaluateJavascript("window.setScenes && window.setScenes($list)", null)
+    }
+
+    private fun sceneTouched(position: Int) {
+        val scene = homeScenes.getOrNull(position) ?: return
+        HouseCenter.launch(this, scene.id)
+    }
+
     /** The radio that plays and the next alarms, each removed with a touch. */
     private fun showChipsOnHome() {
         if (!::web.isInitialized || web.url != Settings.WELCOME_URL) return
@@ -722,6 +755,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         showLayoutOnHome()
         showCountdownsOnHome()
         showLightsOnHome()
+        showScenesOnHome()
         feed.refresh()
         refreshAmbience()
     }
@@ -935,9 +969,11 @@ class KioskActivity : Activity(), ScreenPresenter {
                     }
                     return true
                 }
-                if (request.url.scheme == LIGHT_SCHEME) {
+                if (request.url.scheme == LIGHT_SCHEME || request.url.scheme == SCENE_SCHEME) {
                     if (view.url == Settings.WELCOME_URL) {
-                        request.url.schemeSpecificPart.toIntOrNull()?.let(::lightTouched)
+                        val index = request.url.schemeSpecificPart.toIntOrNull()
+                        if (request.url.scheme == LIGHT_SCHEME) index?.let(::lightTouched)
+                        else index?.let(::sceneTouched)
                     }
                     return true
                 }
@@ -972,6 +1008,7 @@ class KioskActivity : Activity(), ScreenPresenter {
                 showCountdownsOnHome()
         showCountdownsOnHome()
                 showLightsOnHome()
+                showScenesOnHome()
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

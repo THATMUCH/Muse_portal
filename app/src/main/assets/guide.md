@@ -74,10 +74,20 @@ call the device itself handles such spoken requests, then hangs up. With `apps.*
 write small touch apps and keep them on its home screen; make them when asked.
 The guide result's `capabilities.board` gives the screen size.
 
+## Home Assistant
+
+When it lists `home.list` and `home.run`, the owner connected a Home Assistant
+on the home network and allowed some scenes, scripts and switches. `home.list`
+is the only set you can see. `home.run` starts one scene or script from that
+list, or turns one switch on or off. Do not invent names, and do not ask for
+anything that is not on the list. A routine may also start one scene the owner
+chose; you do not pick a different one.
+
 ## Limits
 
 Beyond the commands it lists, you cannot control anything through this device,
-and the owner can turn most off. The microphone sends audio only after someone
+and the owner can turn most off. Home Assistant is limited to the allow list.
+The microphone sends audio only after someone
 taps the microphone or call button, or says the wake word where it is enabled;
 you cannot start it. The camera gives only photos the owner sends. No shell or
 file access is exposed.

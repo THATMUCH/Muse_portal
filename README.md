@@ -71,6 +71,9 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 - **Wake-up alarms and radio**: alarms ring with a station or beeps; a fixed list of public streams.
 - **Philips Hue lights** (once you pair your bridge): switch and dim rooms on screen, by voice during a
   call, or by asking your Muse.
+- **Home Assistant** (off by default): a local address and a long-lived token, encrypted on the device.
+  You choose the scenes, scripts and switches Muse may see. Scene buttons on the home page, and one scene
+  per routine. Nothing else in the house can be called.
 - **Bluetooth LE** (off by default): your Muse can reach nearby devices, each one approved on screen.
 
 ### Status
@@ -88,6 +91,7 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 | Philips Hue: finding and pairing the bridge, listing rooms | Tried on a real device |
 | Philips Hue: switching by voice during a call | Tried on a real device |
 | Philips Hue: switching and dimming on screen and by Muse | New: unit tests only |
+| Home Assistant: allow-listed scenes, scripts and switches | New: unit tests only |
 | A wake phrase of your own, in French | Tried on a real device |
 | What is said written on screen during video calls | New: unit tests only |
 | Updating from a GitHub release | Refused by the Portal 10": its app verifier rejects the signature |
@@ -189,8 +193,8 @@ Open the **maintenance menu** by holding the bottom left corner for 2 seconds.
 ## Using it
 
 The home screen has your quick actions, a **More** button (feed, messages, photo, apps) and the call
-button. The menu has ten entries: voice and calls, what Muse may do, screen, Philips Hue lights,
-routines, Muse connection, diagnostics, update, information, and quit.
+button. The menu has eleven entries: voice and calls, what Muse may do, screen, Philips Hue lights,
+Home Assistant, routines, Muse connection, diagnostics, update, information, and quit.
 
 ### Diagnostics
 
@@ -203,6 +207,12 @@ clipboard. The same lines are written to logcat under the tag `PortalMuse`.
 
 For the lights, choose **Philips Hue lights > Pair the Hue bridge**, then press the round button on the
 bridge. A **Lights** tile then appears under **More**.
+
+For Home Assistant, choose **Home Assistant**, enter a private IP address (for example `192.168.1.20:8123`,
+or `https://` when the server uses it) and a long-lived access token. Then allow the scenes, scripts and
+switches you want, and turn **Home** on under **What Muse may do**. Scene buttons are chosen in the same
+menu; each routine can start one allowed scene. The token is encrypted with the Android Keystore and is
+not shown again.
 
 ### Commands your Muse gets
 
@@ -217,8 +227,9 @@ bridge. A **Lights** tile then appears under **More**.
 | `display.tiles` | Large tiles or a list beside Muse: colours, curves, progress, pictures | screen |
 | `display.recipe` | A recipe followed step by step | screen |
 | `countdown.set`, `list`, `remove` | Days left before dates and birthdays | screen |
-| `routine.run` | Good morning, good night, leaving | always (lights only if allowed) |
+| `routine.run` | Good morning, good night, leaving | always (lights and a Home Assistant scene only if allowed) |
 | `lights.list`, `lights.set` | Hue rooms: on, off, brightness | once a bridge is paired; can be refused |
+| `home.list`, `home.run` | Allowed Home Assistant scenes, scripts and switches | off by default; local address, encrypted token, allow list |
 | `display.night_mode`, `home.set_shortcuts`, `frame.set_photos` | Night, quick actions, photo frame | screen |
 | `feed.set`, `apps.*` | Feed page; small touch apps | screen |
 | `camera.capture` | One photo, only after two taps on screen | off by default |
@@ -319,6 +330,11 @@ adb logcat -s PortalMuse PortalMuseBle
 - The Hue bridge is only reached at a home network address, over HTTPS. A bridge signs its own
   certificate: the one seen while you press its button is remembered and any other is refused. The
   bridge key is encrypted like the tokens. With the permission on, your Muse sees your room names.
+- Home Assistant is reached only at a private or link-local IPv4 address, with no redirects and no
+  proxy. The long-lived token is encrypted like the other tokens and is never written to the log.
+  Muse sees and runs only the scenes, scripts and switches on the allow list. The permission is off
+  until you turn **Home** on. HTTP is used when you do not ask for HTTPS; the address still has to be
+  on the home network.
 - Cleartext HTTP is allowed for a local dashboard.
 - Found a security problem? Please do not open a public issue. Report it privately from the
   repository's **Security** tab ([report a vulnerability](https://github.com/ThatMuch/Muse_portal/security/advisories/new)).
