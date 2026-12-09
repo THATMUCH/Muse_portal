@@ -115,6 +115,15 @@ class VideoPhoneAudio(context: Context, private val wakeMic: WakeMic? = null) : 
         track.write(pcm, 0, pcm.size)
     }
 
+    override fun flush() {
+        if (!capturing) return
+        runCatching {
+            track.pause()
+            track.flush()
+            track.play()
+        }
+    }
+
     override fun stopCapture() {
         capturing = false
         wakeMic?.stop()
