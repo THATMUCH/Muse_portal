@@ -26,4 +26,11 @@ class ProactiveScheduleTest {
     @Test fun `a clock set back does not block`() {
         assertTrue(ProactiveSchedule.isDue(millis(at(29, 9)), at(28, 9)))
     }
+
+    @Test fun `quiet hours skip a slot that would otherwise be due`() {
+        for (hour in ProactiveSchedule.HOURS) {
+            assertFalse(ProactiveSchedule.isDue(0, at(28, hour), quiet = true))
+        }
+        assertTrue(ProactiveSchedule.isDue(0, at(28, 7), quiet = false))
+    }
 }

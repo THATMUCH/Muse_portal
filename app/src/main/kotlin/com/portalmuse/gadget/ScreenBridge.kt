@@ -33,6 +33,8 @@ import com.portalmuse.core.FeedItem
 import com.portalmuse.core.HomeHost
 import com.portalmuse.core.LoadedPicture
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.QuietHost
+import com.portalmuse.core.QuietHours
 import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
 import com.portalmuse.core.PictureSource
@@ -90,7 +92,7 @@ interface ScreenPresenter {
 /** Connects the commands received from Muse to the kiosk, when it is on screen, and to the settings. */
 class ScreenBridge(context: Context) :
     ScreenHost, AssistantHost, CameraHost, HomeHost, AppHost, FeedHost, CardHost, HandoffHost, AlarmHost, RadioHost,
-    TileHost, RoutineHost, RecipeHost, CountdownHost {
+    TileHost, RoutineHost, RecipeHost, CountdownHost, QuietHost {
     private val context = context.applicationContext
     private val settings = Settings(this.context)
     private val log: (String) -> Unit = { Log.i(TAG, "screen: $it") }
@@ -182,6 +184,14 @@ class ScreenBridge(context: Context) :
         val night = after.isNight(Clock.minuteOfDay(), System.currentTimeMillis())
         if (after != before) changed(dimNow = night)
         return after to night
+    }
+
+    override fun quiet(change: (QuietHours) -> QuietHours): Pair<QuietHours, Boolean> {
+        val before = settings.quiet
+        val after = settings.changeQuiet(change)
+        val quiet = after.active(Clock.minuteOfDay(), System.currentTimeMillis())
+        if (after != before) changed()
+        return after to quiet
     }
 
     override fun setFrame(pictures: List<LoadedPicture>, idleMinutes: Int): Int {

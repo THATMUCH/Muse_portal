@@ -289,6 +289,10 @@ tools/  Dependency download, token entry.
   message saying what the Portal can show. Your Muse's own permission requests stay on the phone: the
   gadget protocol has no way to answer them.
 - **Night mode** only turns the light off; the device stays online and listening.
+- **Quiet hours**, under Voice and calls, turn the wake word, incidental beeps and automatic screen
+  updates off on a daily range (for example 23:00–07:00, including a range that passes midnight). A button
+  on the home screen pauses listening for 30 minutes, 1 hour or 2 hours; it comes back on its own. Alarms
+  still ring. Muse can turn the mode on or off with `listening.quiet_hours`.
 - **Handled by voice on the device**: during a call, a short sentence such as "turn it up", "stop the
   timer", "play the radio", "turn off the kitchen lights" (in French also "allume le salon"), "night mode" or "stop the alarm" is carried
   out by the Portal itself, which beeps and hangs up: a Muse does not always call the matching command.
