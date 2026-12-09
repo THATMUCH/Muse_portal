@@ -72,6 +72,12 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("diagnostics_on_error", false)
         set(value) = prefs.edit().putBoolean("diagnostics_on_error", value).apply()
 
+    /** Another conversation for the requests for tiles, when Muse takes no more of them in the current one. */
+    fun renewTilesSession(): String {
+        prefs.edit().remove("tiles_session").apply()
+        return tilesSession()
+    }
+
     /** Short sounds in video calls: your turn, not understood. */
     var callSounds: Boolean
         get() = prefs.getBoolean("call_sounds", true)
@@ -85,6 +91,12 @@ class Settings(context: Context) {
     /** The conversation of the automatic screen updates, created once. */
     fun ambientSession(): String = prefs.getString("ambient_session", null) ?: java.util.UUID.randomUUID().toString()
         .also { prefs.edit().putString("ambient_session", it).apply() }
+
+    /** Another conversation for the automatic screen updates, when Muse takes no more of them in the current one. */
+    fun renewAmbientSession(): String {
+        prefs.edit().remove("ambient_session").apply()
+        return ambientSession()
+    }
 
     /** The Portal asks Muse for screen updates on its own. */
     var proactive: Boolean
