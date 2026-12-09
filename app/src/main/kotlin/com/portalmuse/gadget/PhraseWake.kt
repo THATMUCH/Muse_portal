@@ -31,7 +31,11 @@ object PhraseWake {
     fun detector(context: Context, phrase: String): WakeDetector? = try {
         val model = load(context)
         val grammar = WakePhrase.grammar(phrase, WakePhrase.language(name(context)))
-        Detector(PhraseSpotter(phrase) { Vosk(Recognizer(model, 16_000f, grammar).apply { setWords(true) }) })
+        // setWords(true) supplies the per-word confidences the wake gate requires. Partials are not trusted.
+        // The trained "Hey Muse" detector stays in WakeWordEngine.
+        Detector(PhraseSpotter(phrase, onDecision = { Trace.info(WakePhrase.logLine(it)) }) {
+            Vosk(Recognizer(model, 16_000f, grammar).apply { setWords(true) })
+        })
     } catch (e: IOException) {
         Log.e(TAG, "wake phrase: ${e.javaClass.simpleName}")
         null
