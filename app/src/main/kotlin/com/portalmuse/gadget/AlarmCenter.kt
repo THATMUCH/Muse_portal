@@ -12,26 +12,38 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.portalmuse.core.Alarm
+import com.portalmuse.core.GentleWake
 import com.portalmuse.core.Stations
+import com.portalmuse.core.Sunrise
+import com.portalmuse.core.SunrisePaint
+import com.portalmuse.core.alarmFromStored
 import org.json.JSONArray
 import org.json.JSONException
-import org.json.JSONObject
-import java.time.DayOfWeek
+import java.time.DateTimeException
 import java.time.ZonedDateTime
 
 private const val TAG = "PortalMuse"
 private const val MAX_ALARMS = 10
 private const val EXTRA_ID = "alarm"
+private const val EXTRA_SUNRISE = "sunrise"
 private const val SNOOZE_MS = 9 * 60_000L
 private const val RING_LIMIT_MS = 10 * 60_000L
 private const val RADIO_DEADLINE_MS = 12_000L
 private const val BEEP_EVERY_MS = 1_500L
+private const val SUNRISE_TICK_MS = 1_000L
+/** How long the full glow stays if the alarm never starts ringing. */
+private const val SUNRISE_HOLD_MS = 60_000L
+/** A sunrise bell a little early still arms the ramp; the screen waits for the real start. */
+private const val SUNRISE_ARM_MS = 60_000L
 /** Kept apart from the alarm identifiers. */
 private const val SNOOZE_ID = 100_000
+/** Request codes for the ramp that starts before the ring. Apart from [SNOOZE_ID] too. */
+private const val SUNRISE_BASE = 200_000
 
 /**
  * The wake-up alarms, handed to Android so that they ring after a reboot too. They play their radio on the
- * alarm volume, and beep if it does not start. All ringing happens on the main thread.
+ * alarm volume, and beep if it does not start. A gentle wake is scheduled the same way, so it resumes after
+ * a reboot. All ringing happens on the main thread.
  */
 object AlarmCenter {
     private val main = Handler(Looper.getMainLooper())
@@ -46,26 +58,35 @@ object AlarmCenter {
     /** Called on the main thread at every change. */
     @Volatile var onChange: (() -> Unit)? = null
 
+    /** Called on the main thread while a gentle wake is climbing, about once a second. */
+    @Volatile var onSunrise: (() -> Unit)? = null
+
     private val prefs get() = context.getSharedPreferences("alarms", Context.MODE_PRIVATE)
+    private val ramps = HashMap<Int, Ramp>()
+    private val hueSent = HashMap<String, Int>()
+    private var ticking = false
+
+    private class Ramp(
+        val alarmId: Int, val startMillis: Long, val endMillis: Long, val hueRoom: String?, val hueLevel: Int,
+    )
 
     @Synchronized
     fun init(application: Context) {
         context = application.applicationContext
-        alarms().forEach(::schedule)
+        val now = ZonedDateTime.now()
+        val stored = alarms()
+        stored.forEach { schedule(it, now) }
+        stored.forEach { ensureRamp(it, now) }
     }
 
     @Synchronized
     fun alarms(): List<Alarm> = try {
         val list = JSONArray(prefs.getString("list", null) ?: "[]")
-        (0 until list.length()).map { list.getJSONObject(it) }.map { item ->
-            val days = item.getJSONArray("days")
-            Alarm(
-                item.getInt("id"), item.getInt("hour"), item.getInt("minute"),
-                (0 until days.length()).map { DayOfWeek.of(days.getInt(it)) }.toSet(),
-                item.optString("label").ifEmpty { null }, item.optString("station").ifEmpty { null },
-            )
-        }.sortedBy { it.next(ZonedDateTime.now()) }
+        (0 until list.length()).map { alarmFromStored(list.getJSONObject(it)) }
+            .sortedBy { it.next(ZonedDateTime.now()) }
     } catch (e: JSONException) {
+        emptyList()
+    } catch (e: DateTimeException) {
         emptyList()
     }
 
@@ -92,21 +113,40 @@ object AlarmCenter {
         gone.forEach {
             manager.cancel(intent(it.id))
             manager.cancel(intent(SNOOZE_ID + it.id))
+            manager.cancel(sunriseIntent(it.id))
+            removeRamp(it.id)
         }
         if (id == null || ringing?.id == id) main.post { stopRinging() }
         changed()
         return gone.size
     }
 
+    /** Turns gentle wake on or off for one alarm, and a room only when [wake] names one. */
+    @Synchronized
+    fun gentle(id: Int, wake: GentleWake): Boolean {
+        val now = ZonedDateTime.now()
+        val current = alarms()
+        val alarm = current.firstOrNull { it.id == id } ?: return false
+        val updated = alarm.copy(gentle = GentleWake.of(wake.minutes, wake.hueRoom, wake.hueLevel))
+        store(current.map { if (it.id == id) updated else it })
+        scheduleSunrise(updated, now)
+        ensureRamp(updated, now)
+        Log.i(TAG, "alarm $id gentle ${if (updated.gentle.enabled) updated.gentle.minutes else 0}")
+        changed()
+        return true
+    }
+
+    /** The warm screen right now, or null when no ramp is showing. Safe to call from the main thread. */
+    @Synchronized
+    fun paint(): SunrisePaint? {
+        val now = System.currentTimeMillis()
+        val best = ramps.values.mapNotNull { Sunrise.fraction(it.startMillis, it.endMillis, now) }
+            .maxOrNull() ?: return null
+        return Sunrise.paint(best)
+    }
+
     private fun store(alarms: List<Alarm>) {
-        val list = JSONArray(
-            alarms.map {
-                JSONObject().put("id", it.id).put("hour", it.hour).put("minute", it.minute)
-                    .put("days", JSONArray(it.days.map(DayOfWeek::getValue))).putOpt("label", it.label)
-                    .putOpt("station", it.station)
-            },
-        )
-        prefs.edit().putString("list", list.toString()).apply()
+        prefs.edit().putString("list", JSONArray(alarms.map { it.toStored() }).toString()).apply()
     }
 
     private fun intent(requestCode: Int, alarm: Alarm? = null): PendingIntent {
@@ -116,8 +156,28 @@ object AlarmCenter {
         return PendingIntent.getBroadcast(context, requestCode, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun schedule(alarm: Alarm) {
-        at(alarm.next(ZonedDateTime.now()).toInstant().toEpochMilli(), intent(alarm.id))
+    private fun sunriseIntent(alarmId: Int): PendingIntent {
+        val target = Intent(context, AlarmReceiver::class.java)
+            .putExtra(EXTRA_SUNRISE, true)
+            .putExtra(EXTRA_ID, alarmId)
+        return PendingIntent.getBroadcast(
+            context, SUNRISE_BASE + alarmId, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun schedule(alarm: Alarm, now: ZonedDateTime = ZonedDateTime.now()) {
+        at(alarm.next(now).toInstant().toEpochMilli(), intent(alarm.id))
+        scheduleSunrise(alarm, now)
+    }
+
+    private fun scheduleSunrise(alarm: Alarm, now: ZonedDateTime) {
+        val pending = sunriseIntent(alarm.id)
+        context.getSystemService(AlarmManager::class.java).cancel(pending)
+        val window = Sunrise.window(alarm, now) ?: return
+        val start = window.start.toInstant().toEpochMilli()
+        // Already under way: [ensureRamp] paints from the clock. A future start is armed like the ring.
+        if (start <= System.currentTimeMillis()) return
+        at(start, pending)
     }
 
     private fun at(millis: Long, action: PendingIntent) {
@@ -125,8 +185,17 @@ object AlarmCenter {
         context.getSystemService(AlarmManager::class.java).setAlarmClock(AlarmManager.AlarmClockInfo(millis, show), action)
     }
 
-    /** Called by Android at the time of an alarm. */
+    /** Called by Android at the time of an alarm, or when a gentle wake should start. */
     fun fired(received: Intent) {
+        if (received.getBooleanExtra(EXTRA_SUNRISE, false)) {
+            val id = received.getIntExtra(EXTRA_ID, -1)
+            Log.i(TAG, "sunrise $id")
+            synchronized(this) {
+                alarms().firstOrNull { it.id == id }?.let { ensureRamp(it, ZonedDateTime.now()) }
+            }
+            KioskReturn.show(context)
+            return
+        }
         val code = received.getIntExtra(EXTRA_ID, -1)
         val alarm = if (code >= SNOOZE_ID) {
             Alarm(
@@ -183,10 +252,13 @@ object AlarmCenter {
         beep.run()
     }
 
+    @Synchronized
     fun stopRinging(): Boolean {
         val was = ringing != null
+        val id = ringing?.id
         quiet()
         ringing = null
+        if (id != null) removeRamp(id)
         if (was) RadioCenter.hold(false)
         changed()
         return was
@@ -209,6 +281,83 @@ object AlarmCenter {
 
     private fun changed() {
         main.post { onChange?.invoke() }
+    }
+
+    private fun notifySunrise() {
+        main.post { onSunrise?.invoke() }
+    }
+
+    /** Starts or drops the ramp for [alarm] from the wall clock, including a window already open. */
+    private fun ensureRamp(alarm: Alarm, now: ZonedDateTime) {
+        if (!alarm.gentle.enabled) {
+            removeRamp(alarm.id)
+            return
+        }
+        val window = Sunrise.window(alarm, now) ?: return removeRamp(alarm.id)
+        val start = window.start.toInstant().toEpochMilli()
+        val end = window.alarm.toInstant().toEpochMilli()
+        val nowMs = now.toInstant().toEpochMilli()
+        if (nowMs + SUNRISE_ARM_MS < start || (nowMs > end && ringing?.id != alarm.id)) {
+            if (ringing?.id != alarm.id) removeRamp(alarm.id)
+            return
+        }
+        if (nowMs > end) return
+        ramps[alarm.id] = Ramp(alarm.id, start, end, alarm.gentle.hueRoom, alarm.gentle.hueLevel)
+        kick()
+        notifySunrise()
+    }
+
+    private fun removeRamp(id: Int) {
+        if (ramps.remove(id) != null) notifySunrise()
+    }
+
+    private fun kick() {
+        if (ticking) return
+        ticking = true
+        main.post(sunriseTick)
+    }
+
+    private val sunriseTick = object : Runnable {
+        override fun run() {
+            val keep = synchronized(this@AlarmCenter) { advance() }
+            try {
+                onSunrise?.invoke()
+            } finally {
+                synchronized(this@AlarmCenter) {
+                    if (keep && ramps.isNotEmpty()) main.postDelayed(this, SUNRISE_TICK_MS) else ticking = false
+                }
+            }
+        }
+    }
+
+    /** Drops a ramp that outlived its alarm, and steps a paired room when the owner allowed lights. */
+    private fun advance(): Boolean {
+        val now = System.currentTimeMillis()
+        val drop = ramps.filter { (_, ramp) ->
+            now > ramp.endMillis + SUNRISE_HOLD_MS && ringing?.id != ramp.alarmId
+        }.keys.toList()
+        drop.forEach { ramps.remove(it) }
+        if (ramps.isEmpty()) return false
+        pushHue(now)
+        return true
+    }
+
+    private fun pushHue(now: Long) {
+        val wanted = HashMap<String, Int>()
+        for (ramp in ramps.values) {
+            val room = ramp.hueRoom ?: continue
+            val fraction = Sunrise.fraction(ramp.startMillis, ramp.endMillis, now) ?: continue
+            val percent = Sunrise.huePercent(fraction, ramp.hueLevel)
+            if ((wanted[room] ?: 0) < percent) wanted[room] = percent
+        }
+        val changed = wanted.filter { hueSent[it.key] != it.value }
+        if (changed.isEmpty()) return
+        // The lights permission is the owner's switch. Without it the screen still brightens.
+        if (!Settings(context).lightsForMuse || !HueCenter.paired(context)) return
+        for ((room, percent) in changed) {
+            hueSent[room] = percent
+            HueCenter.brighten(context, room, percent)
+        }
     }
 }
 
