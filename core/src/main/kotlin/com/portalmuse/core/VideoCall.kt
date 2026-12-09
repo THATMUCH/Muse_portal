@@ -73,6 +73,9 @@ interface VideoAudio {
     /** May block while the speaker accepts the sound. */
     fun play(pcm: ByteArray)
 
+    /** Drops sound the speaker has not played yet. */
+    fun flush() = Unit
+
     fun stopCapture()
 }
 
@@ -108,6 +111,9 @@ class VideoCall(
     @Volatile private var ended = false
     @Volatile private var playingUntil = 0L
     @Volatile private var hushedUntil = 0L
+    /** A tap cut the reply: drop what follows until the speaker has been quiet. */
+    @Volatile private var dropUntilQuiet = false
+    @Volatile private var lastDroppedAt = 0L
     @Volatile private var activity = 0L
     @Volatile private var media: MediaSession? = null
     @Volatile private var stopAsked = 0L
@@ -125,6 +131,19 @@ class VideoCall(
 
     fun hangUp() {
         hungUp = true
+    }
+
+    /**
+     * Stops the reply in the speaker and opens the microphone. Video has no cancel for the server, so packets
+     * of this reply are dropped until they pause. The call itself stays open.
+     */
+    fun interrupt() {
+        lastDroppedAt = clock()
+        dropUntilQuiet = true
+        received.clear()
+        audio.flush()
+        playingUntil = 0L
+        log("reply cut on screen")
     }
 
     /** There is something new to read on screen: the silence before hanging up starts again. */
@@ -289,6 +308,20 @@ class VideoCall(
         val loud = ArrayDeque<Long>()
         try {
             while (!ended) {
+                // A tap already flushed the speaker. Keep dropping this reply until it goes quiet.
+                if (dropUntilQuiet) {
+                    val dropped = received.pollFirst(50, TimeUnit.MILLISECONDS)
+                    if (dropped != null) lastDroppedAt = clock()
+                    else if (clock() - lastDroppedAt >= PAUSE_MS) dropUntilQuiet = false
+                    if (dropUntilQuiet) {
+                        playingUntil = 0L
+                        if (speaking) {
+                            speaking = false
+                            onEvent(CallEvent.Speaking(false))
+                        }
+                        continue
+                    }
+                }
                 val opus = received.pollFirst(50, TimeUnit.MILLISECONDS)
                 if (opus != null) {
                     val pcm = audio.decode(opus)

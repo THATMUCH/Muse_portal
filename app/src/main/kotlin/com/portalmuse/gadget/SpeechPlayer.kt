@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.portalmuse.core.MuseChat
+import com.portalmuse.core.REPLY_CUT_NOTICE_MS
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -33,6 +34,7 @@ class SpeechPlayer(private val audioManager: AudioManager? = null) {
     /** One playback: the queue of messages, `null` meaning no more will come. */
     private class Reading {
         val stopped = AtomicBoolean()
+        /** A short label. Never the words being read. */
         @Volatile var stopReason = ""
         val queue = LinkedBlockingQueue<String>()
         val known = HashSet<String>()
@@ -67,6 +69,7 @@ class SpeechPlayer(private val audioManager: AudioManager? = null) {
         reading.queue.put(END)
     }
 
+    /** True while a reply is being read, until [stop] or the last message ends. */
     fun isActive(): Boolean = current?.stopped?.get() == false
 
     /** [reason] is a short label, never the words being read. */
@@ -184,8 +187,9 @@ class SpeechPlayer(private val audioManager: AudioManager? = null) {
             onStarted()
             Log.i(TAG, "voice: playback started")
             val deadline = System.currentTimeMillis() + MAX_PLAY_MS
+            // Checked often enough that a tap silences the speaker inside the budget.
             while (!reading.stopped.get() && System.currentTimeMillis() < deadline) {
-                if (ended.await(100, TimeUnit.MILLISECONDS)) break
+                if (ended.await(REPLY_CUT_NOTICE_MS, TimeUnit.MILLISECONDS)) break
             }
             val at = runCatching { player.currentPosition }.getOrDefault(-1)
             if (reading.stopped.get()) {
@@ -231,7 +235,7 @@ class SpeechPlayer(private val audioManager: AudioManager? = null) {
         }
 
         fun awaitBytes(count: Int, stopped: AtomicBoolean) = synchronized(lock) {
-            while (length < count && !finished && !stopped.get()) lock.wait(100)
+            while (length < count && !finished && !stopped.get()) lock.wait(REPLY_CUT_NOTICE_MS)
         }
 
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {

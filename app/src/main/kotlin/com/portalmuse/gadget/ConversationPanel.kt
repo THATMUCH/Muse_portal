@@ -31,6 +31,7 @@ import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.History
 import com.portalmuse.core.MuseChat
 import com.portalmuse.core.Wav
+import com.portalmuse.core.voiceNoteHearing
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -128,6 +129,7 @@ class ConversationPanel(
         visibility = View.GONE
     }
     private val status = Ui.label(activity, 20f, Ui.MUTED)
+    private val cue = CueView(activity).apply { visibility = View.GONE }
     private val level = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(Color.WHITE)
@@ -163,7 +165,13 @@ class ConversationPanel(
             orientation = LinearLayout.VERTICAL
             addView(title)
             addView(asked, Ui.spaced(activity, top = 20))
-            addView(status, Ui.spaced(activity, top = 12))
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(cue, LinearLayout.LayoutParams(dp(56), dp(56)))
+                addView(status, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    marginStart = dp(12)
+                })
+            }, Ui.spaced(activity, top = 12))
             addView(level, Ui.spaced(activity, top = 16, height = dp(4)))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(16) })
             addView(Ui.actions(activity, hush, write, talk), Ui.spaced(activity, top = 20))
@@ -177,6 +185,10 @@ class ConversationPanel(
         voice.onActive = ::speechChanged
         root.addView(floating)
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // Anywhere on the reply, including the text. Buttons keep their own click.
+        val cut = { cutSpokenReply("screen tap") }
+        panel.onScreenTap(cut)
+        scroll.onScreenTap(cut)
         refresh()
     }
 
@@ -305,20 +317,27 @@ class ConversationPanel(
 
     /** Stops the reply being read. The screen button and a short "stop" both come here. */
     fun stopReading(reason: String = "stop requested") {
+        // A reply that has not started playing is still hushed, so it is not read when it arrives.
         hushed = true
         Log.i(
             TAG,
             if (reason == "stop reading pressed") "voice: stop requested on screen" else "voice: stop requested ($reason)",
         )
-        stopVoice(reason)
-        // The reply may still be being written: only then give the buttons back.
-        if (!waiting) idle("")
+        finishCut(reason)
     }
 
     private fun speechChanged(active: Boolean) {
         if (readingAloud == active) return
         readingAloud = active
         onAudio()
+    }
+
+    /** The voice note stays on the device until it is sent, so the dot is never the "sending" color. */
+    private fun showCue(state: CueView.State) {
+        cue.sending = false
+        cue.state = state
+        cue.contentDescription = describeCue(state, sending = false)
+        cue.visibility = if (state == CueView.State.IDLE) View.GONE else View.VISIBLE
     }
 
     private fun stopVoice(reason: String) {
@@ -328,12 +347,29 @@ class ConversationPanel(
         speechChanged(false)
     }
 
+    /**
+     * A tap while a reply is playing. The written conversation stays: this is not a one-shot call.
+     * A reply that has not started playing is left as it is.
+     */
+    private fun cutSpokenReply(reason: String) {
+        if (!voice.isActive()) return
+        hushed = true
+        Log.i(TAG, "voice: stop requested ($reason)")
+        finishCut(reason)
+    }
+
+    private fun finishCut(reason: String) {
+        stopVoice(reason)
+        if (waiting) showCue(CueView.State.THINKING) else idle("")
+    }
+
     /** Each message is read as soon as it is complete, without waiting for the end of the request. */
     private fun readAloud(messageIds: List<String>) {
         if (hushed || !settings.spokenReplies || messageIds.isEmpty()) return
         val chat = chat() ?: return
         for (id in messageIds) voice.add(chat, id)
         avatar.state = AvatarView.State.SPEAKING
+        showCue(CueView.State.SPEAKING)
         hush.visibility = View.VISIBLE
     }
 
@@ -341,6 +377,7 @@ class ConversationPanel(
     private fun finishReading(written: String) {
         main.removeCallbacks(autoClose)
         avatar.state = AvatarView.State.SPEAKING
+        showCue(CueView.State.SPEAKING)
         talk.visibility = View.VISIBLE
         write.visibility = View.VISIBLE
         talkButton(sending = false)
@@ -377,13 +414,15 @@ class ConversationPanel(
         val wasOpen = isOpen
         panel.visibility = View.GONE
         avatar.active = false
+        showCue(CueView.State.IDLE)
         refresh()
         if (wasOpen) onVisibility()
     }
 
-    private fun idle(message: String) {
+    private fun idle(message: String, lost: Boolean = false) {
         recorder = null
         avatar.state = AvatarView.State.IDLE
+        showCue(if (lost) CueView.State.LOST else CueView.State.IDLE)
         status.text = message
         level.visibility = View.INVISIBLE
         talkButton(sending = false)
@@ -437,6 +476,7 @@ class ConversationPanel(
         }
         turn++
         avatar.state = AvatarView.State.IDLE
+        showCue(CueView.State.LISTENING)
         reply.text = ""
         asked.visibility = View.GONE
         say(tr(
@@ -450,7 +490,11 @@ class ConversationPanel(
         write.visibility = View.GONE
         Trace.info(DiagFormat.microphone(true))
         recorder = VoiceRecorder(
-            onLevel = { level.progress = (it * 100).toInt() },
+            onLevel = {
+                level.progress = (it * 100).toInt()
+                // Local only: the note is uploaded when listening ends, so the dot stays green.
+                showCue(if (voiceNoteHearing(it)) CueView.State.HEARING else CueView.State.LISTENING)
+            },
             onDone = ::heard,
         ).also { it.start() }
     }
@@ -476,7 +520,7 @@ class ConversationPanel(
                 "The microphone picks up nothing. Check the Portal's mute switch.",
                 "Le micro ne capte rien. Vérifiez le bouton de coupure du Portal.",
             ))
-            VoiceRecorder.Result.NothingHeard -> idle(tr("I heard nothing.", "Je n'ai rien entendu."))
+            VoiceRecorder.Result.NothingHeard -> idle(tr("I heard nothing.", "Je n'ai rien entendu."), lost = true)
             VoiceRecorder.Result.Failed -> idle(tr(
                 "The microphone is unavailable. The keyboard still works.",
                 "Le micro est indisponible. Le clavier reste possible.",
@@ -520,6 +564,7 @@ class ConversationPanel(
         reply.text = ""
         say(tr("$name is thinking…", "$name réfléchit…"))
         avatar.state = AvatarView.State.WORKING
+        showCue(CueView.State.THINKING)
         level.visibility = View.INVISIBLE
         talk.visibility = View.GONE
         write.visibility = View.GONE
@@ -554,6 +599,7 @@ class ConversationPanel(
                 "$name lit la réponse…",
             ))
             avatar.state = AvatarView.State.SPEAKING
+            showCue(if (hushed || !settings.spokenReplies) CueView.State.THINKING else CueView.State.SPEAKING)
             reply.text = Ui.formatted(progress.text)
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
