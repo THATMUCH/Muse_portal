@@ -107,6 +107,9 @@ object DiagFormat {
 
     fun wake() = "wake: heard"
 
+    /** A wake phrase ignored because nobody was looking at the screen. No audio is included. */
+    fun wakeRefused() = "wake: refused, no face"
+
     fun recorder(phase: String): String {
         val name = phase.takeIf { it == "started" || it == "stopped" } ?: "unknown"
         return "recorder: $name"
