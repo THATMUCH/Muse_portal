@@ -137,7 +137,7 @@ class MaintenanceMenu(
     private fun yes(value: Boolean) = if (value) tr("yes", "oui") else tr("no", "non")
 
     /** Each setting shows its state, and a touch changes it. */
-    fun show() = list(
+    fun show(): Unit = list(
         "Maintenance",
         listOf(
             Entry(tr("Voice and calls", "Voix et appels"), ::voiceMenu),
