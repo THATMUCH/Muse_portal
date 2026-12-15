@@ -41,12 +41,23 @@ will not be merged.
 - Keep ported files traceable: the header says which SDK file they come from.
 - If you try something on a real device, say so in the pull request, and say what you could not try.
 
+## How to add a language
+
+The Diagnostics panel uses Android string resources. Other screens still use `tr("English", "French")`
+and need to be migrated separately. Keep `core/` independent of Android.
+
+1. Copy `app/src/main/res/values/strings.xml` (English, the default) into a new language directory
+   under `app/src/main/res/`, for example `values-pl/strings.xml` for Polish.
+2. Translate the text inside each `<string>` element. Keep the `name` attributes and any format
+   placeholders unchanged. See `values-fr/strings.xml` for the French translation.
+3. Switch a device or emulator to the new language and open **Maintenance > Diagnostics**.
+   Check the title, buttons and copy confirmation. Include screenshots in your pull request.
+
 ## Good first contributions
 
 - Try a **wake phrase** in another language (`tools/prepare-wake-phrase.sh`), add its frequent words to
   `WakePhrase` and report how often it hears you and wakes by mistake.
-- **Add a language**: texts live next to the code as `tr("English", "French")`. Moving them to
-  Android resources (English by default, French as a translation) would open the door to more.
+- [Add a language](#how-to-add-a-language) or move another screen’s UI text to Android resources.
 - Report how it runs on **other Portal models** or Android versions.
 - Make the layouts better in **portrait** orientation.
 - Try the **Bluetooth**, **camera** and **feed** features with a real Muse and report what happens.
