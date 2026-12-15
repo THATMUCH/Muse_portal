@@ -18,7 +18,6 @@ import android.widget.Toast
 import com.portalmuse.core.DiagEntry
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.DiagLevel
-import com.portalmuse.core.tr
 
 /**
  * Live diagnostics: the last lines of the network, the voice path and Muse's replies. Opens from the
@@ -35,8 +34,16 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
         isVerticalFadingEdgeEnabled = true
         addView(body)
     }
-    private val copyButton = Ui.pill(activity, tr("Copy", "Copier"), Ui.SURFACE).apply { setOnClickListener { copyLines() } }
-    private val closeButton = Ui.pill(activity, tr("Close", "Fermer"), Ui.SURFACE).apply { setOnClickListener { dismiss() } }
+    private val copyButton = Ui.pill(
+        activity,
+        activity.getString(R.string.diagnostics_copy),
+        Ui.SURFACE
+    ).apply { setOnClickListener { copyLines() } }
+    private val closeButton = Ui.pill(
+        activity,
+        activity.getString(R.string.diagnostics_close),
+        Ui.SURFACE
+    ).apply { setOnClickListener { dismiss() } }
     private val panel = FrameLayout(activity).apply {
         setBackgroundColor(Ui.PANEL)
         isClickable = true
@@ -44,8 +51,12 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(24), dp(24), dp(16))
-            addView(Ui.label(activity, 22f, Ui.MUTED).apply { text = tr("Diagnostics", "Diagnostic") })
-            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
+            addView(
+                Ui.label(activity, 22f, Ui.MUTED)
+                    .apply { text = activity.getString(R.string.diagnostics_title) })
+            addView(
+                scroll,
+                LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
             addView(Ui.actions(activity, copyButton, closeButton), Ui.spaced(activity, top = 12))
         }
         addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -99,10 +110,7 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
     private fun render() {
         val entries = Trace.log.snapshot()
         if (entries.isEmpty()) {
-            body.text = tr(
-                "Nothing yet. Talk to the Portal and the lines appear here.",
-                "Rien pour l'instant. Parlez au Portal, les lignes s'affichent ici.",
-            )
+            body.text = activity.getString(R.string.diagnostics_empty)
             body.setTextColor(Ui.MUTED)
             return
         }
@@ -123,7 +131,11 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
         val text = Trace.log.snapshot().joinToString("\n") { DiagFormat.format(it) }
         activity.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("diagnostics", text))
-        Toast.makeText(activity, tr("Diagnostics copied.", "Diagnostic copié."), Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            activity,
+            activity.getString(R.string.diagnostics_copied),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun dp(value: Int) = Ui.dp(activity, value)

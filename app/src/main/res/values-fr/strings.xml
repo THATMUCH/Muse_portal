@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_title">Diagnostic</string>
+    <string name="diagnostics_copy">Copier</string>
+    <string name="diagnostics_close">Fermer</string>
+    <string name="diagnostics_copied">Diagnostic copié.</string>
+    <string name="diagnostics_empty">Rien pour l\'instant. Parlez au Portal, les lignes s\'affichent ici.</string>
+</resources>
