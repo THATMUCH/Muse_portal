@@ -324,7 +324,7 @@ class VoiceCall(
             "conversation.item.input_audio_transcription.completed" -> heard(event, "transcript", final = true)
             "hatch.voice.input_suppressed" -> {
                 synchronized(lock) { speakingSince = null }
-                log("speech dropped by Muse (${describeFields(event)})")
+                log("speech dropped by Muse (${VoiceEvents.reasons(event)})")
                 identifier(event.opt("item_id"))?.let { onEvent(CallEvent.Ignored(it)) }
             }
         }
@@ -360,20 +360,6 @@ class VoiceCall(
                 log("device request mentioned, none recognized")
             }
         }
-    }
-
-    /** Field names, and the value of reason codes only. Never free text. */
-    private fun describeFields(event: JSONObject): String {
-        val token = Regex("[A-Za-z0-9_.-]{1,40}")
-        return event.keys().asSequence().filter { it != "type" && it != "event_id" && it != "item_id" }
-            .filter(token::matches)
-            .map { key ->
-                val value = event.opt(key)
-                val shown = key in setOf("reason", "code", "classification", "category", "source") &&
-                    value is String && token.matches(value)
-                if (shown) "$key=$value" else key
-            }
-            .joinToString(", ").ifEmpty { "no reason" }
     }
 
     private fun count(kind: String) = synchronized(lock) {

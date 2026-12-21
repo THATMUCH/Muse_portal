@@ -117,19 +117,6 @@ class PreRollTest {
         roll.join(1_000)
     }
 
-    @Test fun sixteenKilohertzKeepsFortyMilliseconds() {
-        val samples = 960
-        val pcm = ByteArray(samples * 2)
-        for (i in 0 until samples) {
-            pcm[2 * i] = (1_000 and 0xff).toByte()
-            pcm[2 * i + 1] = (1_000 shr 8).toByte()
-        }
-        val down = Upsampler.to16k(pcm)
-        assertEquals(640 * 2, down.size)
-        assertEquals(1_000, (down[0].toInt() and 0xff) or (down[1].toInt() shl 8))
-        assertEquals(0, Upsampler.to16k(ByteArray(0)).size)
-    }
-
     @Test fun doublingTheRateInterpolatesAcrossFrames() {
         fun pcm(vararg samples: Int) = ByteArray(samples.size * 2) { (samples[it / 2] shr (8 * (it % 2))).toByte() }
         assertArrayEquals(pcm(50, 100, 200, 300), Upsampler.to48k(pcm(100, 300), 0))
@@ -144,5 +131,23 @@ class PreRollTest {
         // 20 ms of listening become 20 ms of call.
         assertEquals(960, Upsampler.to24k(ByteArray(640)).size)
         assertEquals(1920, Upsampler.to24k(ByteArray(1280)).size)
+    }
+
+    @Test fun aRefusedChunkIsDroppedWithoutWaitingForTheNext() {
+        val source = Source()
+        val roll = PreRoll(source::next, capacity = 20, minGapMillis = 200)
+        source.say(1, 2, 3, 4, 5)
+        source.awaitDrained()
+        val seen = mutableListOf<Boolean>()
+        roll.filter = { pcm, behind -> seen.add(behind); pcm[0].toInt() % 2 == 1 }
+        val start = System.nanoTime()
+        assertEquals(listOf(1, 3, 5), roll.values(3))
+        // Two waits between three chunks handed out, none for the two refused.
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 600)
+        assertEquals(listOf(true, true, true, true, false), seen)
+        source.end()
+        assertNull(roll.read())
+        roll.stop()
+        roll.join(1_000)
     }
 }

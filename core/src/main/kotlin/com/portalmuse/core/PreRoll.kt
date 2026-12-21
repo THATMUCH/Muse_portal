@@ -27,6 +27,11 @@ class PreRoll(
     /** Chunks captured in this window are not handed out. `0` means the window is off. */
     @Volatile private var skipFrom = 0L
     @Volatile private var skipUntil = 0L
+    /**
+     * Asked about each chunk about to be handed out; [behind] says more are waiting. A refused chunk is dropped
+     * and the next one follows without delay.
+     */
+    @Volatile var filter: ((pcm: ByteArray, behind: Boolean) -> Boolean)? = null
 
     private val worker = thread(name = "pre-roll", isDaemon = true) {
         try {
@@ -55,6 +60,7 @@ class PreRoll(
             if (frame != null) {
                 // A cue the video call marked, such as "your turn". Voice calls never mark one.
                 if (skipFrom > 0L && frame.atMillis >= skipFrom && frame.atMillis < skipUntil) continue
+                if (filter?.invoke(frame.pcm, frames.isNotEmpty()) == false) continue
                 releasedAt = System.nanoTime()
                 return frame.pcm
             }
@@ -137,30 +143,6 @@ object Upsampler {
             val before = sample(i)
             val after = sample(minOf(i + 1, count - 1))
             val value = before + (after - before) * (position % 3) / 3
-            output[2 * j] = value.toByte()
-            output[2 * j + 1] = (value shr 8).toByte()
-        }
-        return output
-    }
-
-    /**
-     * 24 kHz back to 16 kHz, so a captured utterance can travel as a voice note. The duration is unchanged.
-     */
-    fun to16k(input: ByteArray): ByteArray {
-        val count = input.size / 2
-        if (count == 0) return ByteArray(0)
-        fun sample(i: Int): Int {
-            val raw = (input[2 * i].toInt() and 0xff) or (input[2 * i + 1].toInt() shl 8)
-            return if (raw >= 32768) raw - 65536 else raw
-        }
-        val outCount = count * 2 / 3
-        val output = ByteArray(outCount * 2)
-        for (j in 0 until outCount) {
-            val scaled = j * 3
-            val i = scaled / 2
-            val before = sample(i)
-            val after = sample(minOf(i + 1, count - 1))
-            val value = before + (after - before) * (scaled % 2) / 2
             output[2 * j] = value.toByte()
             output[2 * j + 1] = (value shr 8).toByte()
         }

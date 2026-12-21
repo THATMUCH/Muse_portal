@@ -163,8 +163,11 @@ class KioskActivity : Activity(), ScreenPresenter {
         phone = CallPanel(
             this, root,
             onHangUp = { shown.close() },
-            onWakeFailed = { conversation.listenFromWake() },
-            onCaptured = { conversation.sendCaptured(it) },
+            onWakeFailed = {
+                // The panel the failure just opened would hide the voice note that takes over.
+                diagnostics.dismissUnlessPinned()
+                conversation.listenFromWake()
+            },
         ) {
             conversation.covered = phone.isOpen
             updateListening()
