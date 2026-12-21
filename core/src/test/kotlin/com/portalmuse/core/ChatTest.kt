@@ -335,6 +335,64 @@ class ChatTest {
         assertEquals(429, result.status)
     }
 
+    @Test fun theReasonOfARefusalIsLoggedWithoutIdentifiersOrTheMessage() {
+        val sent = "montre la recette de la tarte aux pommes"
+        val reason = DiagFormat.chatRefusal(
+            """{"error":{"code":"conflict","message":"session 0f8fad5b-d9cb-469f-a165-70867728950e is busy"},""" +
+                """"detail":"rejected: $sent","other":"hidden"}""",
+            sent,
+        )
+        assertEquals("chat: refusal reason: error.code=conflict, error.message=session [id] is busy", reason)
+        assertEquals("chat: refusal reason: body=turn in progress", DiagFormat.chatRefusal("turn in progress", sent))
+        assertEquals("chat: refusal reason: nothing readable in 0 bytes", DiagFormat.chatRefusal("", sent))
+    }
+
+    /** A VM that answers 409 to every message of the conversations in [refused]. */
+    private fun conflictVm(vararg refused: String) = FakeVm(
+        onRequest = { call ->
+            when (call.path) {
+                "/chat/subscribe" -> sendFrame(ServiceFrame.Response(call.streamId, 404))
+                "/chat/stream" -> {
+                    val conflict = JSONObject(String(call.body)).optString("session_id") in refused
+                    // No message identifier in the acknowledgement: the wait for a reply ends at once.
+                    val body = if (conflict) """{"error":"conflict"}""" else "{}"
+                    sendFrame(ServiceFrame.Response(call.streamId, if (conflict) 409 else 200, body.toByteArray(), endBody = true))
+                }
+            }
+        },
+        onMessage = { send(JSONObject().put("id", it.getString("id")).put("ok", true)) },
+    )
+
+    private fun sideChats(vm: FakeVm, log: (String) -> Unit = {}): (String) -> MuseChat {
+        val registered = CountDownLatch(1)
+        val link = LinkSession(vm, device, commands, executor, onRegistered = { registered.countDown() })
+        session = link
+        executor.execute { link.run() }
+        assertTrue(registered.await(5, TimeUnit.SECONDS))
+        return { MuseChat(link, "homelink-abcdef", sideChat = it, log = log) }
+    }
+
+    private fun FakeVm.messagesSentTo() = calls.toList().filter { it.path == "/chat/stream" }
+        .map { JSONObject(String(it.body)).getString("session_id") }
+
+    @Test fun aConflictInASideChatSendsTheMessageOnceMoreToANewOne() {
+        val vm = conflictVm("old")
+        val lines = mutableListOf<String>()
+        val chat = sideChats(vm, lines::add)
+        val result = chat("old").sendTextOrRenew("tuiles") { chat("new") } as ChatResult.Failed
+        assertEquals(ChatFailure.NO_REPLY, result.failure)
+        assertEquals(listOf("old", "new"), vm.messagesSentTo())
+        assertTrue(lines.toString(), "chat: refusal reason: error=conflict" in lines)
+    }
+
+    @Test fun aSecondConflictIsNotRetried() {
+        val vm = conflictVm("old", "new")
+        val chat = sideChats(vm)
+        val result = chat("old").sendTextOrRenew("tuiles") { chat("new") } as ChatResult.Failed
+        assertEquals(409, result.status)
+        assertEquals(listOf("old", "new"), vm.messagesSentTo())
+    }
+
     @Test fun silenceGivesNoReplyButTheMessageWasSent() {
         val result = connect(vm(events = arrayOf())).sendText("Salut") as ChatResult.Failed
         assertEquals(ChatFailure.NO_REPLY, result.failure)
