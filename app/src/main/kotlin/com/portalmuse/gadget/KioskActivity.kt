@@ -281,7 +281,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         photoFrame.close()
         shown.close()
         phone.close()
-        conversation.close()
+        conversation.close("kiosk stopped")
         handler.removeCallbacks(openMenu)
         super.onStop()
     }
@@ -654,7 +654,14 @@ class KioskActivity : Activity(), ScreenPresenter {
         // During a call, the feed waits to be opened: it would hide Muse.
         if (phone.isOpen) return
         photoFrame.close()
-        conversation.close()
+        // Closing the conversation stops the reply. A voice-note answer was cut off that way, and the wake
+        // word then started because nothing was on screen.
+        if (conversation.isReadingAloud) {
+            Log.i(TAG, "feed: reply still playing, conversation stays open")
+            feed.open()
+            return
+        }
+        conversation.close("feed opened")
         feed.open()
     }
 
@@ -838,7 +845,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             photoFrame.isOpen -> photoFrame.close()
             shown.isOpen -> shown.close()
             phone.isOpen -> phone.close()
-            conversation.isOpen -> conversation.close()
+            conversation.isOpen -> conversation.close("back")
             web.canGoBack() -> web.goBack()
         }
     }

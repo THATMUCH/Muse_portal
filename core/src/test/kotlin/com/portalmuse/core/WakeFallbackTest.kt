@@ -20,7 +20,7 @@ class WakeFallbackTest {
         assertFalse(openVoiceNoteAfterWake(wakeCall = true, enabled = false, unreachable = false, end = CallEnd.NOTHING_ASKED))
         assertFalse(openVoiceNoteAfterWake(wakeCall = true, enabled = false, unreachable = true))
         assertFalse(openVoiceNoteAfterWake(wakeCall = false, enabled = true, unreachable = false, end = CallEnd.NOTHING_ASKED))
-        for (end in listOf(CallEnd.HUNG_UP, CallEnd.DONE_HERE, CallEnd.IDLE, CallEnd.GOODBYE, CallEnd.REMOTE_END)) {
+        for (end in listOf(CallEnd.HUNG_UP, CallEnd.DONE_HERE, CallEnd.IDLE, CallEnd.GOODBYE, CallEnd.REMOTE_END, CallEnd.NOT_CAUGHT)) {
             assertFalse(openVoiceNoteAfterWake(wakeCall = true, enabled = true, unreachable = false, end = end))
         }
         assertFalse(openVoiceNoteAfterWake(

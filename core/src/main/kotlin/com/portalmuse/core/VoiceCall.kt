@@ -28,6 +28,8 @@ private const val SETTLE_MS = 200L
 private const val DRAIN_MS = 5_200L
 private const val TICK_MS = 50L
 private const val AUDIBLE_RMS = 300.0
+/** One microphone chunk at 24 kHz. Counted toward sustained voice, never logged as sound. */
+private const val FRAME_MS = 40L
 
 /** The call's microphone and speaker: 16 bit mono PCM at 24 kHz. */
 interface CallAudio {
@@ -52,15 +54,19 @@ sealed class CallEvent {
     data class Heard(val item: String, val text: String, val final: Boolean) : CallEvent()
     /** The caller asked aloud for something the device does itself. */
     data class Local(val request: LocalRequest) : CallEvent()
-    /** Muse judged that this speech turn was not addressed to it: it will not answer. */
-    data class Ignored(val item: String) : CallEvent()
+    /**
+     * Muse judged that this speech turn was not addressed to it: it will not answer.
+     * [announce] is false for a short or quiet noise: the screen stays quiet.
+     */
+    data class Ignored(val item: String, val announce: Boolean = true) : CallEvent()
 }
 
 /**
- * [NOTHING_ASKED]: no request heard after a call opened by the wake word. [DONE_HERE]: the caller asked for
+ * [NOTHING_ASKED]: no request heard after a call opened by the wake word. [NOT_CAUGHT]: several turns in a row
+ * were set aside, so the call hangs up instead of waiting out the room. [DONE_HERE]: the caller asked for
  * something the device does itself, such as the volume, and the call ends.
  */
-enum class CallEnd { REMOTE_END, REMOTE_STOP, HUNG_UP, IDLE, TOO_LONG, NOTHING_ASKED, GOODBYE, DONE_HERE }
+enum class CallEnd { REMOTE_END, REMOTE_STOP, HUNG_UP, IDLE, TOO_LONG, NOTHING_ASKED, NOT_CAUGHT, GOODBYE, DONE_HERE }
 
 enum class CallFailure { REFUSED, NOT_READY, PROTOCOL, CONNECTION }
 
@@ -109,6 +115,7 @@ class VoiceCall(
     private val lock = Object()
     private val callId = UUID.randomUUID().toString()
     private val gate = ReplyGate()
+    private val turns = CallTurnPolicy()
     private val playback = ArrayDeque<Chunk>()
     private val waiting = ArrayList<Held>()
     private val activeTurns = LinkedHashMap<String, String>()
@@ -173,6 +180,7 @@ class VoiceCall(
         val started = clock()
         val startedAt = OffsetDateTime.now(ZoneOffset.UTC)
         activity = started
+        turns.start(started)
         return try {
             CallResult.Ended(converse(started))
         } catch (e: CallProblem) {
@@ -262,6 +270,7 @@ class VoiceCall(
         val now = clock()
         if (hungUp) return CallEnd.HUNG_UP
         if (doneHere) return CallEnd.DONE_HERE
+        if (turns.shouldHangUp()) return CallEnd.NOT_CAUGHT
         if (now - started >= overallTimeoutMillis) return CallEnd.TOO_LONG
         if (!ready && now - started >= minOf(readyTimeoutMillis, overallTimeoutMillis)) {
             throw CallProblem(CallFailure.NOT_READY, "the call did not start in time")
@@ -271,10 +280,10 @@ class VoiceCall(
             return CallEnd.NOTHING_ASKED
         }
         // Only exchanges count: unlike the Linux client, noise picked up by the microphone (television,
-        // conversations) does not extend the call.
+        // conversations) does not extend the call. An ignored turn does not move [activity].
+        val talking = turns.holding(now)
         val idle = synchronized(lock) {
             val quiet = now - activity
-            val talking = speakingSince?.let { now - it < idleTimeoutMillis } == true
             !talking && quiet >= idleTimeoutMillis && (activeTurns.isEmpty() || quiet >= stalledTurnTimeoutMillis)
         }
         return if (ready && idle) CallEnd.IDLE else null
@@ -300,7 +309,11 @@ class VoiceCall(
                     held = value
                 }
             }
-            "input_audio_buffer.speech_started" -> synchronized(lock) { speakingSince = clock() }
+            "input_audio_buffer.speech_started" -> {
+                val now = clock()
+                turns.speechStarted(now)
+                synchronized(lock) { speakingSince = now }
+            }
             "input_audio_buffer.speech_stopped" -> synchronized(lock) { speakingSince = null }
             "conversation.item.added" -> {
                 val item = event.optJSONObject("item")
@@ -313,7 +326,13 @@ class VoiceCall(
                     return CallEnd.REMOTE_STOP
                 }
             }
-            "hatch.voice.turn_started", "hatch.voice.turn_settled" -> if (!trackTurn(event)) return null
+            "hatch.voice.turn_started" -> if (!trackTurn(event)) return null
+            "hatch.voice.turn_settled" -> {
+                if (!trackTurn(event)) return null
+                // The turn was accepted and finished. An ignored turn never settles.
+                val now = turns.commit(clock())
+                synchronized(lock) { activity = now }
+            }
             // The end of a reply is not the end of the call.
             "response.created", "response.done", "response.completed" -> touch()
             "response.output_audio_transcript.delta" ->
@@ -323,9 +342,20 @@ class VoiceCall(
             "conversation.item.input_audio_transcription.delta" -> heard(event, "delta", final = false)
             "conversation.item.input_audio_transcription.completed" -> heard(event, "transcript", final = true)
             "hatch.voice.input_suppressed" -> {
-                synchronized(lock) { speakingSince = null }
-                log("speech dropped by Muse (${describeFields(event)})")
-                identifier(event.opt("item_id"))?.let { onEvent(CallEvent.Ignored(it)) }
+                val decision = turns.suppressed()
+                val item = identifier(event.opt("item_id"))
+                synchronized(lock) {
+                    speakingSince = null
+                    activity = decision.activityAt
+                    if (item != null) {
+                        activeTurns.filterValues { it == item }.keys.toList().forEach { activeTurns.remove(it) }
+                    }
+                    // A dropped turn is not a request. The wake-word limit can still end the call.
+                    if (activeTurns.isEmpty() && !receivedAudio) turnHeard = false
+                }
+                log("ignored turn: ${CallTurnPolicy.describeSuppressed(event)} consecutive=${decision.consecutive}")
+                item?.let { onEvent(CallEvent.Ignored(it, decision.announce)) }
+                if (decision.hangUp) return CallEnd.NOT_CAUGHT
             }
         }
         val release = synchronized(lock) {
@@ -362,20 +392,6 @@ class VoiceCall(
         }
     }
 
-    /** Field names, and the value of reason codes only. Never free text. */
-    private fun describeFields(event: JSONObject): String {
-        val token = Regex("[A-Za-z0-9_.-]{1,40}")
-        return event.keys().asSequence().filter { it != "type" && it != "event_id" && it != "item_id" }
-            .filter(token::matches)
-            .map { key ->
-                val value = event.opt(key)
-                val shown = key in setOf("reason", "code", "classification", "category", "source") &&
-                    value is String && token.matches(value)
-                if (shown) "$key=$value" else key
-            }
-            .joinToString(", ").ifEmpty { "no reason" }
-    }
-
     private fun count(kind: String) = synchronized(lock) {
         val name = kind.take(60).map { if (it.isLetterOrDigit() || it in "._") it else '?' }.joinToString("")
         if (name in receivedTypes || receivedTypes.size < 40) receivedTypes[name] = (receivedTypes[name] ?: 0) + 1
@@ -387,7 +403,11 @@ class VoiceCall(
             "Muse sound ${museAudioBytes * 10 / BYTES_PER_SECOND / 10.0} s; received: $received"
     }
 
-    private fun touch() = synchronized(lock) { activity = clock() }
+    /** A real exchange. Not called for speech the server has not accepted. */
+    private fun touch() {
+        val now = turns.commit(clock())
+        synchronized(lock) { activity = now }
+    }
 
     private fun confirm(event: JSONObject) {
         if (ready || event.opt("call_id") != callId) throw CallProblem(CallFailure.PROTOCOL, "inconsistent call identity")
@@ -425,7 +445,6 @@ class VoiceCall(
             check(activeTurns.size < MAX_TRACKED_TURNS) { "too many turns in progress" }
             activeTurns[message] = item
             turnHeard = true
-            activity = clock()
             return true
         }
         val message = identifier(event.opt("response_message_id")) ?: return false
@@ -438,7 +457,6 @@ class VoiceCall(
         }
         check(settledTurns.size + completed.size <= MAX_SETTLED_TURNS) { "too many finished turns" }
         for (key in completed) settledTurns[key] = activeTurns.remove(key)!!
-        activity = clock()
         true
     }
 
@@ -478,6 +496,8 @@ class VoiceCall(
                 last.pcm.write(pcm)
             }
         }
+        // Audible replies keep the call open. Ignored speech does not: a later suppress restores the clock.
+        if (verdict == ReplyGate.Verdict.PLAY && rms(pcm) >= AUDIBLE_RMS) touch()
         reportSpeaking()
     }
 
@@ -508,7 +528,6 @@ class VoiceCall(
             if (audible) {
                 audibleQueued++
                 micEpoch++
-                activity = clock()
             }
         }
         playbackBytes += pcm.size
@@ -561,16 +580,18 @@ class VoiceCall(
                 workerFailure = CallProblem(CallFailure.CONNECTION, "speaker failed")
                 return
             }
-            synchronized(lock) {
-                if (generation != flushes) return@synchronized
+            val played = synchronized(lock) {
+                if (generation != flushes) return@synchronized false
                 playbackBytes -= chunk.pcm.size
                 playbackEnd = maxOf(clock(), playbackEnd) + chunk.pcm.size * 1000L / BYTES_PER_SECOND
                 if (chunk.audible) {
                     audibleQueued--
                     playingUntil = playbackEnd + SETTLE_MS
-                    activity = clock()
                 }
+                chunk.audible && generation == flushes
             }
+            // Outside the call lock: the policy must not be taken while that lock is held.
+            if (played) touch()
         }
     }
 
@@ -603,14 +624,17 @@ class VoiceCall(
                         .put("audio", java.util.Base64.getEncoder().encodeToString(pcm))
                         .put("send_timestamp_ms", System.currentTimeMillis()),
                 ) { !micGated() && synchronized(lock) { epoch == micEpoch } }
-                synchronized(lock) {
+                val countLoud = synchronized(lock) {
                     if (!sent) {
                         mutedFrames++
+                        false
                     } else {
                         sentFrames++
                         if (audible) audibleFrames++
+                        audible && sent
                     }
                 }
+                if (countLoud) turns.loud(FRAME_MS)
             }
         } catch (e: CallProblem) {
             workerFailure = e

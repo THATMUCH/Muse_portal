@@ -5,6 +5,7 @@ import android.os.Handler
 import android.content.Context
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallResult
+import com.portalmuse.core.CallTurnPolicy
 import com.portalmuse.core.DeviceCommands
 import com.portalmuse.core.DeviceDescription
 import com.portalmuse.core.LinkSession
@@ -138,17 +139,21 @@ class MuseCall(
         thread(name = "call-link") { session.run() }
         try {
             if (!ready.await(TRANSPORT_TIMEOUT_S, TimeUnit.SECONDS)) return Outcome.Unreachable(null)
-            if (cancelled) return hungUp()
-            if (video != null) return Outcome.Finished(videoCall(session, pairing.nodeId, video, log))
-            val audio = PhoneAudio(context, wakeMic)
-            silentSpeaker = audio.silentSpeaker
-            try {
-                val voice = VoiceCall(
-                    session, pairing.nodeId, audio,
-                    idleTimeoutMillis = IDLE_HANG_UP_MS,
-                    firstTurnTimeoutMillis = WAKE_FIRST_TURN_MS.takeIf { wakeMic != null },
-                    onEvent = ::event, log = log, lights = ::surroundings,
-                )
+        if (cancelled) return hungUp()
+        val oneShot = wakeMic != null
+        val cap = CallTurnPolicy.capMillis(oneShot)
+        log(CallTurnPolicy.openedLog(oneShot, video = video != null))
+        if (video != null) return Outcome.Finished(videoCall(session, pairing.nodeId, video, log, cap))
+        val audio = PhoneAudio(context, wakeMic)
+        silentSpeaker = audio.silentSpeaker
+        try {
+            val voice = VoiceCall(
+                session, pairing.nodeId, audio,
+                idleTimeoutMillis = IDLE_HANG_UP_MS,
+                overallTimeoutMillis = cap,
+                firstTurnTimeoutMillis = WAKE_FIRST_TURN_MS.takeIf { wakeMic != null },
+                onEvent = ::event, log = log, lights = ::surroundings,
+            )
                 call = voice
                 if (cancelled) voice.hangUp()
                 return Outcome.Finished(voice.run())
@@ -161,13 +166,16 @@ class MuseCall(
         }
     }
 
-    private fun videoCall(link: LinkSession, nodeId: String, screen: VideoScreen, log: (String) -> Unit): CallResult {
+    private fun videoCall(
+        link: LinkSession, nodeId: String, screen: VideoScreen, log: (String) -> Unit, cap: Long,
+    ): CallResult {
         val audio = VideoPhoneAudio(context, wakeMic)
         silentSpeaker = audio.silentSpeaker
         try {
             val created = VideoCall(
                 link, nodeId, audio, onVideo = screen::push, onEvent = ::event,
-                firstTurnTimeoutMillis = WAKE_VIDEO_FIRST_MS.takeIf { wakeMic != null }, log = log,
+                firstTurnTimeoutMillis = WAKE_VIDEO_FIRST_MS.takeIf { wakeMic != null },
+                overallTimeoutMillis = cap, log = log,
                 museName = Settings(context).museName, lights = ::surroundings,
             )
             videoCall = created
