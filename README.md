@@ -261,7 +261,7 @@ With both on the same computer, pick the device with `adb -s <serial>` or `ANDRO
 
 ```
 core/   Pure Kotlin, JVM tested: BLE framing, pairing v5, Noise XX, the Muse session,
-        chat, voice calls, video calls (SRTP, RTP, STUN, H.264), device commands.
+        chat, voice calls, video calls (SRTP, RTP, STUN, H.264), presence and device commands.
 app/    Android: kiosk activity, screens, microphone, camera, Bluetooth, services.
         app/src/main/cpp holds the SDK's "Hey Muse" detector.
 tools/  Dependency download, token entry.
@@ -289,6 +289,13 @@ tools/  Dependency download, token entry.
   message saying what the Portal can show. Your Muse's own permission requests stay on the phone: the
   gadget protocol has no way to answer them.
 - **Night mode** only turns the light off; the device stays online and listening.
+- **Presence** (Screen > Presence) is off until you turn a source on. Sound keeps a loudness number and
+  drops the audio. The camera looks for a face in one small frame a second and drops the frame. Neither is
+  stored or uploaded, and the Portal's system logs are not read. An empty room for the time you choose
+  sleeps the screen, or shows the photo frame by day; someone coming back opens the home screen. **Face the
+  screen to wake** is off by default: the wake phrase is ignored unless a face is looking at the screen, and
+  a refusal is logged as `wake: refused, no face` with no audio. The camera is closed before a video call
+  and before `camera.capture`.
 - **Handled by voice on the device**: during a call, a short sentence such as "turn it up", "stop the
   timer", "play the radio", "turn off the kitchen lights" (in French also "allume le salon"), "night mode" or "stop the alarm" is carried
   out by the Portal itself, which beeps and hangs up: a Muse does not always call the matching command.
@@ -299,6 +306,36 @@ Logs, which never contain message contents or tokens:
 adb logcat -s PortalMuse PortalMuseBle
 ```
 
+## Presence on the device
+
+Both sources stay off until you enable them under **Screen > Presence**. **Face the screen to wake** stays
+off as well.
+
+- **Sound** reads the microphone only to turn each short buffer into a loudness number, then discards it.
+  When "Hey Muse" or your own phrase is already listening, that same stream is reused so the microphone is
+  not opened twice. Nothing is written and nothing is sent.
+- **Camera** takes about one frame a second, small (around 320×240), and runs Android's on-device face
+  detector. The picture is recycled immediately. Nothing is saved or uploaded. It is closed before a video
+  call and before a photo (`camera.capture`).
+- Only present or absent is kept, in memory. The choice of sources is the only part stored in settings.
+- The app does not request `READ_LOGS` and does not read the Portal's system logs.
+
+### CPU on a Portal 10"
+
+Not measured on a Portal 10" for this change: the build environment has no device. The workload to measure
+is both sources on, screen awake, nobody in a call: one face check a second on a frame of about 320×240,
+and a loudness number on each 20 ms microphone buffer, which is then discarded.
+
+On the device:
+
+```bash
+adb shell top -n 5 -d 1 -p $(adb shell pidof com.portalmuse.gadget)
+```
+
+Write the steady CPU figure next to this paragraph after that run. The sound threshold (RMS 800 on 16-bit
+samples) is a starting point and may need the same session: a quiet room should not count as present, and
+speech should.
+
 ## Security and privacy
 
 - No SDK token, device token or key belongs in the code or the repository. Tokens are entered on the
@@ -306,6 +343,9 @@ adb logcat -s PortalMuse PortalMuseBle
 - Connections to Muse are limited to the hosts sent by the Muse app, without redirects. TLS roots the
   SDK treats as distrusted are removed from the trust anchors.
 - No shell, file or microphone control is exposed to the Muse.
+- Presence is optional and off by default. Sound is reduced to a loudness number and discarded. Camera frames
+  are reduced to whether a face is there, then discarded. Neither is stored or uploaded. The app does not
+  read system logs (`READ_LOGS`).
 - The screen is shared: an approve button can be tapped by anyone nearby, and the answer is not
   authenticated. Keep confirmations for money, messages or deletions on your phone.
 - Cards show personal information on a shared screen; turn the screen permission or the automatic

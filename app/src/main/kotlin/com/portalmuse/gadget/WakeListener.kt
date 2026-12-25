@@ -1,5 +1,6 @@
 package com.portalmuse.gadget
 
+import com.portalmuse.core.AmbientLevel
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.RecentSound
 import com.portalmuse.core.tr
@@ -28,9 +29,14 @@ class WakeListener(
     private val name: String,
     private val onWake: (WakeMic) -> Unit,
     private val onFailure: (String) -> Unit,
+    /** Loudness of the buffer just read. The samples themselves are not handed out. */
+    private val onLevel: ((Int) -> Unit)? = null,
+    /** False rejects this wake and keeps listening. Used when a face has to be looking at the screen. */
+    private val allowWake: () -> Boolean = { true },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var worker: Thread? = null
+    private var quietUntil = 0L
 
     @Volatile private var stopped = false
 
@@ -82,7 +88,14 @@ class WakeListener(
                     val read = recorder.read(samples, 0, samples.size)
                     if (read <= 0) return tr("the microphone is unavailable", "le micro est indisponible")
                     recent.add(samples, read)
+                    onLevel?.invoke(AmbientLevel.rms(samples, read))
                     if (engine.feed(samples, read)) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now < quietUntil) continue
+                        if (!allowWake()) {
+                            quietUntil = now + 2_000
+                            continue
+                        }
                         Trace.info(DiagFormat.wake())
                         val mic = WakeMic(recorder, recent.last(engine.tailSamples))
                         handedOver = true

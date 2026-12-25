@@ -30,6 +30,11 @@ private const val COUNTDOWN = 3
 class PhotoPanel(private val activity: Activity, root: FrameLayout, private val onVisibility: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val settings = Settings(activity)
+
+    /** Closes the presence camera before this panel opens the device for `camera.capture`. */
+    var onNeedCamera: () -> Unit = {}
+    var onFreeCamera: () -> Unit = {}
+
     private var camera: CameraShot? = null
     private var reply: ((PhotoResult) -> Unit)? = null
     private var photo: Bitmap? = null
@@ -124,6 +129,7 @@ class PhotoPanel(private val activity: Activity, root: FrameLayout, private val 
         why.visibility = if (reason.isNullOrEmpty()) View.GONE else View.VISIBLE
         image.setImageDrawable(null)
         panel.visibility = View.VISIBLE
+        onNeedCamera()
         camera = CameraShot(
             activity.applicationContext,
             onPreview = { frame -> main.post { if (photo == null && reply != null) image.setImageBitmap(frame) } },
@@ -210,6 +216,7 @@ class PhotoPanel(private val activity: Activity, root: FrameLayout, private val 
         main.removeCallbacks(count)
         camera?.close()
         camera = null
+        onFreeCamera()
         photo = null
         image.setImageDrawable(null)
         panel.visibility = View.GONE

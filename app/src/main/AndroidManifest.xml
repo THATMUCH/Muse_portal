@@ -6,10 +6,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- The microphone is used for calls, voice notes and, if enabled, to listen for "Hey Muse". -->
+    <!-- The microphone is used for calls, voice notes and, if enabled, to listen for "Hey Muse".
+         Presence, also off until chosen, reads loudness only and discards every sample. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- One photo at a time, after two touches on screen; off by default. -->
+    <!-- One photo at a time, after two touches on screen; off by default. Presence, also off until
+         chosen, looks for a face in a small frame that is thrown away. System logs are not read. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Required by Android 10 for Bluetooth scans; only asked if the user opens Bluetooth to Muse.
          The location is neither read nor sent. -->
