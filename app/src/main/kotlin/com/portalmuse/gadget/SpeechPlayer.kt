@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.portalmuse.core.MuseChat
+import com.portalmuse.core.REPLY_CUT_NOTICE_MS
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -31,6 +32,8 @@ class SpeechPlayer {
     /** One playback: the queue of messages, `null` meaning no more will come. */
     private class Reading {
         val stopped = AtomicBoolean()
+        /** A short label. Never the words being read. */
+        @Volatile var stopReason = ""
         val queue = LinkedBlockingQueue<String>()
         val known = HashSet<String>()
         @Volatile var onDone: ((Outcome) -> Unit)? = null
@@ -55,11 +58,16 @@ class SpeechPlayer {
         reading.queue.put(END)
     }
 
-    fun stop() {
-        current?.let {
-            it.stopped.set(true)
-            it.queue.put(END)
-        }
+    /** True while a reply is being read, until [stop] or the last message ends. */
+    fun isActive(): Boolean = current?.stopped?.get() == false
+
+    /** [reason] is a short label, never the words being read. */
+    fun stop(reason: String) {
+        val reading = current ?: return
+        Log.i(TAG, "voice: stop ($reason)")
+        reading.stopReason = reason
+        reading.stopped.set(true)
+        reading.queue.put(END)
         current = null
     }
 
@@ -71,7 +79,7 @@ class SpeechPlayer {
             if (id == END) break
             if (failed) continue
             outcome = try {
-                speak(chat, id, reading.stopped)
+                speak(chat, id, reading)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "voice: playback failed (${e.javaClass.simpleName})")
                 Outcome(false, null)
@@ -87,7 +95,8 @@ class SpeechPlayer {
     }
 
     /** Blocks until the end of playback or until stopped. */
-    private fun speak(chat: MuseChat, id: String, stopped: AtomicBoolean): Outcome {
+    private fun speak(chat: MuseChat, id: String, reading: Reading): Outcome {
+        val stopped = reading.stopped
         val audio = GrowingAudio()
         var status: Int? = null
         val download = thread(name = "reply-voice-download") {
@@ -102,11 +111,11 @@ class SpeechPlayer {
                 Log.i(TAG, "voice: no sound (HTTP $status)")
                 return Outcome(false, status?.takeIf { it !in 200..299 })
             }
-            var played = playThrough(audio, stopped)
+            var played = playThrough(audio, reading)
             if (!played && !stopped.get()) {
                 // Playing on the fly failed: try again once everything has arrived.
                 download.join(MAX_PLAY_MS)
-                played = playThrough(audio, stopped)
+                played = playThrough(audio, reading)
             }
             Log.i(TAG, "voice: ${audio.length / 1024} KB, ${if (played) "played" else "not played"}")
             return Outcome(played, null)
@@ -115,7 +124,8 @@ class SpeechPlayer {
         }
     }
 
-    private fun playThrough(audio: GrowingAudio, stopped: AtomicBoolean): Boolean {
+    private fun playThrough(audio: GrowingAudio, reading: Reading): Boolean {
+        val stopped = reading.stopped
         val player = MediaPlayer()
         val ended = CountDownLatch(1)
         val completed = AtomicBoolean()
@@ -138,10 +148,14 @@ class SpeechPlayer {
             player.start()
             Log.i(TAG, "voice: playback started")
             val deadline = System.currentTimeMillis() + MAX_PLAY_MS
+            // Checked often enough that a tap silences the speaker inside the budget.
             while (!stopped.get() && System.currentTimeMillis() < deadline) {
-                if (ended.await(100, TimeUnit.MILLISECONDS)) break
+                if (ended.await(REPLY_CUT_NOTICE_MS, TimeUnit.MILLISECONDS)) break
             }
-            if (stopped.get()) Log.i(TAG, "voice: interrupted after ${player.currentPosition} ms")
+            if (stopped.get()) {
+                val why = reading.stopReason.ifEmpty { "unspecified" }
+                Log.i(TAG, "voice: interrupted after ${player.currentPosition} ms ($why)")
+            }
             completed.get()
         } catch (e: IOException) {
             false
@@ -174,7 +188,7 @@ class SpeechPlayer {
         }
 
         fun awaitBytes(count: Int, stopped: AtomicBoolean) = synchronized(lock) {
-            while (length < count && !finished && !stopped.get()) lock.wait(100)
+            while (length < count && !finished && !stopped.get()) lock.wait(REPLY_CUT_NOTICE_MS)
         }
 
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {

@@ -14,11 +14,15 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import com.portalmuse.core.AfterTap
 import com.portalmuse.core.CallEnd
 import com.portalmuse.core.CallEvent
 import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
+import com.portalmuse.core.SpokenPlace
+import com.portalmuse.core.afterTap
+import com.portalmuse.core.microphoneIsSending
 import com.portalmuse.core.TileExchange
 import com.portalmuse.core.openVoiceNoteAfterWake
 import com.portalmuse.core.sendCapturedUtterance
@@ -85,7 +89,7 @@ class CallPanel(
     private val interrupt = Ui.pill(activity, tr(
         "Interrupt",
         "Interrompre",
-    ), Ui.SURFACE).apply { setOnClickListener { call?.interrupt() } }
+    ), Ui.SURFACE).apply { setOnClickListener { cutCallReply() } }
     private val hangUp = Ui.round(activity, R.drawable.ic_hang_up, Ui.DANGER, tr("Hang up", "Raccrocher")).apply {
         setOnClickListener { endRequested() }
     }
@@ -162,7 +166,7 @@ class CallPanel(
             })
             addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(voiceCue, LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40)))
+                addView(voiceCue, LinearLayout.LayoutParams(Ui.dp(activity, 56), Ui.dp(activity, 56)))
                 addView(status, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
                     .apply { marginStart = Ui.dp(activity, 12) })
             }, Ui.spaced(activity, top = 8))
@@ -175,6 +179,11 @@ class CallPanel(
 
     init {
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // A tap on the words, the picture or the empty screen. Buttons keep their own click.
+        val cut = { cutCallReply() }
+        panel.onScreenTap(cut)
+        scroll.onScreenTap(cut)
+        captionScroll.onScreenTap(cut)
     }
 
     val isOpen get() = panel.visibility == View.VISIBLE
@@ -197,6 +206,9 @@ class CallPanel(
         duration.text = ""
         lines.clear()
         doneHere = false
+        speaking = false
+        videoCue.sending = false
+        voiceCue.sending = false
         videoCue.state = CueView.State.IDLE
         voiceCue.state = CueView.State.IDLE
         museOpen = null
@@ -258,6 +270,9 @@ class CallPanel(
         main.removeCallbacks(autoClose)
         main.removeCallbacks(tick)
         main.removeCallbacks(backToListening)
+        speaking = false
+        videoCue.sending = false
+        voiceCue.sending = false
         videoCue.state = CueView.State.IDLE
         voiceCue.state = CueView.State.IDLE
         showVideo(false)
@@ -316,8 +331,32 @@ class CallPanel(
 
     private fun cue(state: CueView.State) {
         main.removeCallbacks(backToListening)
-        (if (videoCall) videoCue else voiceCue).state = state
+        val view = if (videoCall) videoCue else voiceCue
+        val sending = microphoneIsSending(state.toCue())
+        view.sending = sending
+        view.state = state
+        view.contentDescription = describeCue(state, sending)
         if (state == CueView.State.LOST) main.postDelayed(backToListening, LOST_SHOWN_MS)
+    }
+
+    /**
+     * A tap while Muse is speaking. A screen-opened call listens again. A wake call is one-shot and ends,
+     * so the tap does not leave a conversation open.
+     */
+    private fun cutCallReply() {
+        if (!speaking || call == null) return
+        when (afterTap(SpokenPlace.CALL, oneShot = wakeCall)) {
+            AfterTap.LISTEN -> {
+                Trace.note("call: reply cut on screen, listening again")
+                call?.interrupt()
+            }
+            AfterTap.HANG_UP -> {
+                Trace.note("call: reply cut on screen, one-shot call ends")
+                call?.interrupt()
+                endRequested()
+            }
+            AfterTap.CONTINUE -> Unit
+        }
     }
 
     /** What the drawing and the sounds say about each step of a call. */
@@ -402,6 +441,7 @@ class CallPanel(
         }
 
     private fun received(event: CallEvent) {
+        if (event is CallEvent.Speaking) speaking = event.speaking
         if (event is CallEvent.Local) {
             // The Muse then drops the sentence, as it is not its to answer.
             doneHere = true
@@ -514,6 +554,9 @@ class CallPanel(
 
     private fun stopped(message: String, closeAfterMillis: Long) {
         main.removeCallbacks(backToListening)
+        speaking = false
+        videoCue.sending = false
+        voiceCue.sending = false
         videoCue.state = CueView.State.IDLE
         voiceCue.state = CueView.State.IDLE
         if (videoLayer.visibility == View.VISIBLE) {
