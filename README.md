@@ -255,7 +255,11 @@ With both on the same computer, pick the device with `adb -s <serial>` or `ANDRO
 - Measured on the Portal with synthetic French voices and the phrase used for the trial: 46 of 51 phrases
   heard, about half a second after the last word. No false wake in four minutes of ordinary speech, but 11 in
   three minutes of sentences written to sound like the phrase. Long and unusual phrases do better. Real rooms
-  and televisions have not been measured.
+  and televisions have not been measured. Those figures are Vosk alone.
+- A **trained check** can sit behind Vosk: after the phrase is heard, a small model you trained has to agree
+  or the call does not open. It is off until you turn it on under **Voice and calls > Trained check**. With it
+  off, nothing changes. No model is included. How to train one for a French phrase, and why that was not done
+  in the first attempt, is in [docs/wake-verify.md](docs/wake-verify.md).
 
 ## How it works
 
@@ -280,7 +284,8 @@ tools/  Dependency download, token entry.
   English; the SDK measured about 74 % detections and 0.4 false wakes per hour on synthetic voices.
 - **A phrase of your own** is spotted by Vosk, also on the device: the recognizer may only answer your phrase,
   frequent words or "something else", and a first guess is checked half a second later. What follows the
-  phrase goes to the call.
+  phrase goes to the call. If the trained check is on, that result also has to pass your model; the log shows
+  the score only.
 - **Feed**: a gadget has no access to the app's feed, so the Muse sends it with `feed.set`. Opening an
   empty feed, or one older than 3 hours, asks for it again (a message in your conversation, at most
   every 30 minutes).

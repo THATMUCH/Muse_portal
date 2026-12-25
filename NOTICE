@@ -20,10 +20,11 @@ Some icons in app/src/main/res/drawable use paths from Google's Material Icons
 Downloaded by tools/prepare-wakeword.sh and not included: ExecuTorch (BSD 3-Clause),
 esp-nn (Apache 2.0), esp-micro-speech-features (Apache 2.0).
 
-Libraries fetched by the build: Vosk (https://github.com/alphacep/vosk-api, Apache License 2.0) and JNA
-(https://github.com/java-native-access/jna, Apache License 2.0 or LGPL 2.1). The speech model downloaded by
-tools/prepare-wake-phrase.sh is not included; each model of https://alphacephei.com/vosk/models states its
-own license.
+Libraries fetched by the build: Vosk (https://github.com/alphacep/vosk-api, Apache License 2.0), JNA
+(https://github.com/java-native-access/jna, Apache License 2.0 or LGPL 2.1) and TensorFlow Lite
+(https://www.tensorflow.org/lite, Apache License 2.0). TensorFlow Lite runs an optional personal wake-phrase
+model that is not included. The speech model downloaded by tools/prepare-wake-phrase.sh is not included
+either; each model of https://alphacephei.com/vosk/models states its own license.
 
 Weather data on the home screen comes from Open-Meteo.com.
 
