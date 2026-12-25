@@ -37,6 +37,13 @@ class SecretStore(context: Context) {
             if (value == null) delete("hue_bridge") else write("hue_bridge", value)
         }
 
+    /** Home Assistant: its address and the long-lived token. The token is never logged. */
+    var homeAssistant: String?
+        get() = read("home_assistant")
+        set(value) {
+            if (value == null) delete("home_assistant") else write("home_assistant", value)
+        }
+
     val pairing: PairingRecord?
         get() = read("pairing")?.let(PairingRecord::fromJson)
 

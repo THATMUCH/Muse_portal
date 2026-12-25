@@ -24,9 +24,23 @@ enum class RadioChoice { PLAY, STOP, KEEP }
 
 enum class ScreenChoice { DAY, NIGHT, KEEP }
 
-/** [brief]: the Muse is asked to show what matters at that moment. */
-data class RoutinePlan(val lights: LightsChoice, val radio: RadioChoice, val screen: ScreenChoice, val brief: Boolean) {
-    override fun toString() = "$lights,$radio,$screen,$brief"
+/**
+ * [brief]: the Muse is asked to show what matters at that moment.
+ * [homeScene]: a Home Assistant scene id, or none. [toString] is the saved form and can contain that id, so it
+ * must not be written to the log.
+ */
+data class RoutinePlan(
+    val lights: LightsChoice,
+    val radio: RadioChoice,
+    val screen: ScreenChoice,
+    val brief: Boolean,
+    val homeScene: String? = null,
+) {
+    override fun toString(): String {
+        val base = "$lights,$radio,$screen,$brief"
+        val scene = homeScene?.takeIf(HomeIds::isScene) ?: return base
+        return "$base,$scene"
+    }
 
     companion object {
         fun default(routine: Routine) = when (routine) {
@@ -35,16 +49,17 @@ data class RoutinePlan(val lights: LightsChoice, val radio: RadioChoice, val scr
             Routine.LEAVING -> RoutinePlan(LightsChoice.OFF, RadioChoice.STOP, ScreenChoice.KEEP, true)
         }
 
-        /** What [toString] wrote; the routine's default if unreadable. */
+        /** What [toString] wrote; the routine's default if unreadable. A scene id is kept only when it is a scene. */
         fun read(text: String?, routine: Routine): RoutinePlan {
             val parts = text?.split(',').orEmpty()
             val default = default(routine)
-            if (parts.size != 4) return default
+            if (parts.size != 4 && parts.size != 5) return default
             return RoutinePlan(
                 LightsChoice.entries.firstOrNull { it.name == parts[0] } ?: default.lights,
                 RadioChoice.entries.firstOrNull { it.name == parts[1] } ?: default.radio,
                 ScreenChoice.entries.firstOrNull { it.name == parts[2] } ?: default.screen,
                 parts[3].toBooleanStrictOrNull() ?: default.brief,
+                parts.getOrNull(4)?.takeIf(HomeIds::isScene),
             )
         }
     }

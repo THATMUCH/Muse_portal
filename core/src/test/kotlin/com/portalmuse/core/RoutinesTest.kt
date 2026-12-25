@@ -45,6 +45,14 @@ class RoutinesTest {
         assertEquals(RoutinePlan.default(Routine.NIGHT), RoutinePlan.read(null, Routine.NIGHT))
         assertEquals(RoutinePlan.default(Routine.LEAVING), RoutinePlan.read("a,b", Routine.LEAVING))
         assertEquals(LightsChoice.OFF, RoutinePlan.read("?,PLAY,KEEP,x", Routine.NIGHT).lights)
+        assertNull(plan.homeScene)
+        val withScene = plan.copy(homeScene = "scene.bonne_nuit")
+        assertEquals(withScene, RoutinePlan.read(withScene.toString(), Routine.MORNING))
+        assertEquals("KEEP,PLAY,NIGHT,false,scene.bonne_nuit", withScene.toString())
+        val dropped = RoutinePlan.read("ON,PLAY,DAY,true,script.not_a_scene", Routine.MORNING)
+        assertEquals(LightsChoice.ON, dropped.lights)
+        assertNull(dropped.homeScene)
+        assertNull(RoutinePlan.read("ON,STOP,NIGHT,false,scene.Bad", Routine.NIGHT).homeScene)
         for (routine in Routine.entries) assertTrue("display.tiles" in routineBrief(routine))
     }
 
