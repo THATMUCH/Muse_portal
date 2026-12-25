@@ -51,6 +51,8 @@ class ConversationPanel(
     private val onCall: () -> Unit,
     /** "More": the rest of the home screen. */
     private val onMore: () -> Unit,
+    /** The spoken reply started or stopped, or the voice note took or freed the microphone. */
+    private val onAudio: () -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -60,6 +62,15 @@ class ConversationPanel(
     private val voice = SpeechPlayer()
     /** The user stopped the reading aloud of the current request. */
     private var hushed = false
+    /** Set before the recorder exists, so the short listener releases the microphone first. */
+    private var claimingMic = false
+
+    /** A reply is being read aloud. */
+    var readingAloud = false
+        private set
+
+    /** A voice note is being recorded, or is about to be. */
+    val holdsMicrophone get() = claimingMic || recorder != null
     private var waiting = false
 
     /** The call button gets out of the way under the keyboard, which would let it show through. */
@@ -134,13 +145,7 @@ class ConversationPanel(
     /** Spelled out: a crossed-out icon suggested that the sound was muted. */
     private val hush = Ui.pill(activity, tr("Stop reading", "Arrêter la lecture"), Ui.SURFACE).apply {
         visibility = View.GONE
-        setOnClickListener {
-            hushed = true
-            Log.i(TAG, "voice: stop requested on screen")
-            stopVoice()
-            // The reply may still be being written: only then give the buttons back.
-            if (!waiting) idle("")
-        }
+        setOnClickListener { stopReading() }
     }
     private val dismiss = Ui.round(activity, R.drawable.ic_close, Ui.SURFACE, tr("Close", "Fermer")).apply {
         setOnClickListener { close() }
@@ -166,6 +171,7 @@ class ConversationPanel(
     private fun dp(value: Int) = Ui.dp(activity, value)
 
     init {
+        voice.onActive = ::speechChanged
         root.addView(floating)
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         refresh()
@@ -290,9 +296,26 @@ class ConversationPanel(
         asked.visibility = View.GONE
     }
 
+    /** Stops the reply being read. The screen button and a short "stop" both come here. */
+    fun stopReading() {
+        hushed = true
+        Log.i(TAG, "voice: stop requested")
+        stopVoice()
+        // The reply may still be being written: only then give the buttons back.
+        if (!waiting) idle("")
+    }
+
+    private fun speechChanged(active: Boolean) {
+        if (readingAloud == active) return
+        readingAloud = active
+        onAudio()
+    }
+
     private fun stopVoice() {
         voice.stop()
         hush.visibility = View.GONE
+        // The player's own callback arrives later, on another thread. The microphone has to be free now.
+        speechChanged(false)
     }
 
     /** Each message is read as soon as it is complete, without waiting for the end of the request. */
@@ -333,12 +356,14 @@ class ConversationPanel(
     }
 
     fun close() {
+        claimingMic = false
         stopVoice()
         waiting = false
         turn++
         main.removeCallbacks(autoClose)
         recorder?.cancel()
         recorder = null
+        onAudio()
         val wasOpen = isOpen
         panel.visibility = View.GONE
         avatar.active = false
@@ -379,9 +404,14 @@ class ConversationPanel(
     }
 
     private fun startListening() {
+        // Take the microphone before the recorder opens it: the short listener has to let go first.
+        claimingMic = true
+        onAudio()
         stopVoice()
         main.removeCallbacks(autoClose)
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            claimingMic = false
+            onAudio()
             Trace.error(DiagFormat.microphone(false))
             idle(tr(
                 "Allow the microphone to talk. The keyboard still works.",
@@ -390,7 +420,11 @@ class ConversationPanel(
             activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE_REQUEST)
             return
         }
-        if (chat() == null) return unreachable()
+        if (chat() == null) {
+            claimingMic = false
+            onAudio()
+            return unreachable()
+        }
         turn++
         avatar.state = AvatarView.State.IDLE
         reply.text = ""
@@ -417,6 +451,8 @@ class ConversationPanel(
 
     private fun heard(result: VoiceRecorder.Result) {
         recorder = null
+        claimingMic = false
+        onAudio()
         when (result) {
             is VoiceRecorder.Result.Audio -> {
                 val wav = Wav.encode(result.pcm, result.sampleRate)

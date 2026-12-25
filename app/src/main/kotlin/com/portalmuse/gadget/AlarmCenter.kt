@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.portalmuse.core.Alarm
+import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.Stations
 import org.json.JSONArray
 import org.json.JSONException
@@ -22,7 +23,6 @@ import java.time.ZonedDateTime
 private const val TAG = "PortalMuse"
 private const val MAX_ALARMS = 10
 private const val EXTRA_ID = "alarm"
-private const val SNOOZE_MS = 9 * 60_000L
 private const val RING_LIMIT_MS = 10 * 60_000L
 private const val RADIO_DEADLINE_MS = 12_000L
 private const val BEEP_EVERY_MS = 1_500L
@@ -192,9 +192,10 @@ object AlarmCenter {
         return was
     }
 
-    fun snooze() {
+    /** [minutes] is one of [QuickPhrase.MINUTES]; anything else waits the default. */
+    fun snooze(minutes: Int) {
         val alarm = ringing ?: return
-        at(System.currentTimeMillis() + SNOOZE_MS, intent(SNOOZE_ID + alarm.id, alarm))
+        at(System.currentTimeMillis() + QuickPhrase.minutes(minutes) * 60_000L, intent(SNOOZE_ID + alarm.id, alarm))
         stopRinging()
     }
 

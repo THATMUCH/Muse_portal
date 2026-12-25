@@ -27,6 +27,27 @@ object PhraseWake {
 
     fun available(context: Context) = context.assets.list(ASSETS)?.isNotEmpty() == true
 
+    /** The language of the unpacked model, or French when the name cannot be read. */
+    fun modelLanguage(context: Context): String = try {
+        WakePhrase.language(name(context))
+    } catch (e: IOException) {
+        "fr"
+    }
+
+    /**
+     * A recognizer limited to [grammar]. Blocking the first time the model is unpacked.
+     * `null` if the model is not in this build or the library cannot load. The caller closes it.
+     */
+    fun recognizer(context: Context, grammar: String): SpeechRecognizer? = try {
+        Vosk(Recognizer(load(context), 16_000f, grammar).apply { setWords(true) })
+    } catch (e: IOException) {
+        Log.e(TAG, "wake phrase: ${e.javaClass.simpleName}")
+        null
+    } catch (e: UnsatisfiedLinkError) {
+        Log.e(TAG, "wake phrase: library missing")
+        null
+    }
+
     /** Blocking, a few seconds the first time; `null` if it cannot work here. */
     fun detector(context: Context, phrase: String): WakeDetector? = try {
         val model = load(context)
