@@ -5,6 +5,7 @@ import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Identity
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.QuietHours
 import com.portalmuse.core.Shortcut
 import org.json.JSONArray
 import org.json.JSONException
@@ -216,6 +217,35 @@ class Settings(context: Context) {
             .putInt("night_end", next.endMinute)
             .putInt("night_forced", next.forced?.let { if (it) 1 else 0 } ?: -1)
             .putLong("night_forced_until", next.forcedUntil)
+            .apply()
+        next
+    }
+
+    /** Quiet hours and a one-gesture pause. Stored here so both survive a restart. */
+    val quiet: QuietHours
+        get() {
+            val default = QuietHours()
+            val forced = prefs.getInt("quiet_forced", -1)
+            return QuietHours(
+                scheduled = prefs.getBoolean("quiet_scheduled", default.scheduled),
+                startMinute = prefs.getInt("quiet_start", default.startMinute),
+                endMinute = prefs.getInt("quiet_end", default.endMinute),
+                pausedUntil = prefs.getLong("quiet_paused_until", 0),
+                forced = if (forced < 0) null else forced == 1,
+                forcedUntil = prefs.getLong("quiet_forced_until", 0),
+            )
+        }
+
+    /** The menu, the home button and Muse can all change quiet hours: one change at a time. */
+    fun changeQuiet(change: (QuietHours) -> QuietHours): QuietHours = synchronized(Settings) {
+        val next = change(quiet)
+        prefs.edit()
+            .putBoolean("quiet_scheduled", next.scheduled)
+            .putInt("quiet_start", next.startMinute)
+            .putInt("quiet_end", next.endMinute)
+            .putLong("quiet_paused_until", next.pausedUntil)
+            .putInt("quiet_forced", next.forced?.let { if (it) 1 else 0 } ?: -1)
+            .putLong("quiet_forced_until", next.forcedUntil)
             .apply()
         next
     }

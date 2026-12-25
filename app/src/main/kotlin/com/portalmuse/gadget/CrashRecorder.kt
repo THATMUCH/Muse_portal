@@ -60,5 +60,9 @@ class PortalApp : Application() {
         TimerCenter.init(this)
         AlarmCenter.init(this)
         HueCenter.warm(this)
+        Chime.silenced = {
+            val quiet = Settings(this).quiet
+            quiet.active(Clock.minuteOfDay(), System.currentTimeMillis())
+        }
     }
 }

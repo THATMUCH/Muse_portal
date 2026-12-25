@@ -6,8 +6,12 @@ import java.time.ZonedDateTime
 object ProactiveSchedule {
     val HOURS = listOf(7, 12, 17, 20)
 
-    /** [lastDone]: the last update that went through, in milliseconds; 0 if there never was one. */
-    fun isDue(lastDone: Long, now: ZonedDateTime): Boolean {
+    /**
+     * [lastDone]: the last update that went through, in milliseconds; 0 if there never was one.
+     * [quiet]: quiet hours are on, so this slot waits.
+     */
+    fun isDue(lastDone: Long, now: ZonedDateTime, quiet: Boolean = false): Boolean {
+        if (quiet) return false
         val today = now.toLocalDate()
         val latest = listOf(today.minusDays(1), today).flatMap { day -> HOURS.map { day.atTime(it, 0).atZone(now.zone) } }
             .last { !it.isAfter(now) }
