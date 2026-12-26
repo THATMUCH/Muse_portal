@@ -3,6 +3,9 @@
 
     <!-- Common -->
     <string name="common_close">Fermer</string>
+    <string name="common_back">Retour</string>
+    <string name="common_yes">oui</string>
+    <string name="common_no">non</string>
 
     <!-- Diagnostics -->
     <string name="diagnostics_title">Diagnostic</string>
@@ -21,5 +24,52 @@
     <string name="maintenance_update">Mettre à jour l\'application</string>
     <string name="maintenance_information">Informations</string>
     <string name="maintenance_exit">Quitter le kiosque</string>
+
+    <!-- Screen settings -->
+    <string name="screen_night_mode">Mode nuit : %1$s</string>
+    <string name="screen_theme">Thème : %1$s</string>
+    <string name="screen_text_size">Taille du texte : %1$s</string>
+    <string name="screen_widgets">Widgets de l\'accueil</string>
+    <string name="screen_countdowns">Comptes à rebours et anniversaires</string>
+    <string name="screen_light_buttons">Boutons de lumières sur l\'accueil</string>
+    <string name="screen_latest_messages">Derniers messages sous « Plus » : %1$s</string>
+    <string name="screen_automatic_updates">Mises à jour automatiques de Muse : %1$s</string>
+    <string name="screen_update_now">Mettre l\'écran à jour maintenant</string>
+    <string name="screen_update_requested">Demandé. Les cartes arrivent dans quelques minutes.</string>
+    <string name="screen_update_unavailable">Muse est injoignable ou s\'en occupe déjà.</string>
+    <string name="screen_remove_photos">Retirer les photos du cadre</string>
+    <string name="screen_dashboard_address">Adresse du tableau de bord</string>
+    <string name="screen_reload">Recharger la page</string>
+    <string name="screen_allow_startup">Autoriser l\'écran au démarrage</string>
+    <string name="screen_night_hours">%1$s à %2$s</string>
+    <string name="screen_night_active">actif, %1$s</string>
+    <string name="screen_night_no_schedule">sans horaires</string>
+    <string name="screen_text_size_title">Taille du texte</string>
+
+    <!-- Theme -->
+    <string name="screen_theme_title">Thème</string>
+    <string name="theme_black">Noir</string>
+    <string name="theme_midnight">Bleu nuit</string>
+    <string name="theme_warm">Chaleureux</string>
+    <string name="theme_forest">Forêt</string>
+    <string name="theme_contrast">Contraste</string>
+
+    <!-- Text size -->
+    <string name="text_size_normal">Normale</string>
+    <string name="text_size_large">Grande</string>
+    <string name="text_size_larger">Très grande</string>
+
+    <!-- Widgets -->
+    <string name="widgets_title">Widgets de l\'accueil</string>
+    <string name="widget_weather">Météo du moment</string>
+    <string name="widget_forecast">Prévisions</string>
+    <string name="widget_cards">Cartes de Muse</string>
+    <string name="widget_shortcuts">Boutons rapides</string>
+    <string name="widget_greeting">Salutation</string>
+    <string name="widget_ambiance">Effets météo autour de Muse</string>
+    <string name="widget_avatar">Image de Muse</string>
+    <string name="widget_countdowns">Comptes à rebours</string>
+
+
 
 </resources>

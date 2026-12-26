@@ -3,6 +3,9 @@
 
     <!-- Common -->
     <string name="common_close">Close</string>
+    <string name="common_back">Back</string>
+    <string name="common_yes">yes</string>
+    <string name="common_no">no</string>
 
     <!-- Diagnostics -->
     <string name="diagnostics_title">Diagnostics</string>
@@ -21,5 +24,51 @@
     <string name="maintenance_update">Update the app</string>
     <string name="maintenance_information">Information</string>
     <string name="maintenance_exit">Leave the kiosk</string>
+
+    <!-- Screen settings -->
+    <string name="screen_night_mode">Night mode: %1$s</string>
+    <string name="screen_theme">Theme: %1$s</string>
+    <string name="screen_text_size">Text size: %1$s</string>
+    <string name="screen_widgets">Home page widgets</string>
+    <string name="screen_countdowns">Dates to count down to</string>
+    <string name="screen_light_buttons">Light buttons on the home page</string>
+    <string name="screen_latest_messages">Latest messages under “More”: %1$s</string>
+    <string name="screen_automatic_updates">Automatic updates from Muse: %1$s</string>
+    <string name="screen_update_now">Update the screen now</string>
+    <string name="screen_update_requested">Asked. The cards arrive in a few minutes.</string>
+    <string name="screen_update_unavailable">Muse is unreachable or already working on it.</string>
+    <string name="screen_remove_photos">Remove the frame photos</string>
+    <string name="screen_dashboard_address">Dashboard address</string>
+    <string name="screen_reload">Reload the page</string>
+    <string name="screen_allow_startup">Allow the screen at startup</string>
+    <string name="screen_night_hours">%1$s to %2$s</string>
+    <string name="screen_night_active">on, %1$s</string>
+    <string name="screen_night_no_schedule">no schedule</string>
+    <string name="screen_text_size_title">Text size</string>
+
+    <!-- Theme -->
+    <string name="screen_theme_title">Theme</string>
+    <string name="theme_black">Black</string>
+    <string name="theme_midnight">Midnight blue</string>
+    <string name="theme_warm">Warm</string>
+    <string name="theme_forest">Forest</string>
+    <string name="theme_contrast">High contrast</string>
+
+    <!-- Text size -->
+    <string name="text_size_normal">Normal</string>
+    <string name="text_size_large">Large</string>
+    <string name="text_size_larger">Very large</string>
+
+    <!-- Widgets -->
+    <string name="widgets_title">Home page widgets</string>
+    <string name="widget_weather">Current weather</string>
+    <string name="widget_forecast">Forecast</string>
+    <string name="widget_cards">Muse\'s cards</string>
+    <string name="widget_shortcuts">Quick actions</string>
+    <string name="widget_greeting">Greeting</string>
+    <string name="widget_ambiance">Weather effects around Muse</string>
+    <string name="widget_avatar">Muse\'s picture</string>
+    <string name="widget_countdowns">Counted dates</string>
+
 
 </resources>
