@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+
+    <!-- Common -->
+    <string name="common_close">Close</string>
+
+    <!-- Diagnostics -->
     <string name="diagnostics_title">Diagnostics</string>
     <string name="diagnostics_copy">Copy</string>
-    <string name="diagnostics_close">Close</string>
     <string name="diagnostics_copied">Diagnostics copied.</string>
     <string name="diagnostics_empty">Nothing yet. Talk to the Portal and the lines appear here.</string>
+
+    <!-- Maintenance -->
+    <string name="maintenance_title">Maintenance</string>
+    <string name="maintenance_voice_calls">Voice and calls</string>
+    <string name="maintenance_permissions">What Muse may do</string>
+    <string name="maintenance_screen">Screen</string>
+    <string name="maintenance_hue_lights">Philips Hue lights</string>
+    <string name="maintenance_routines">Routines</string>
+    <string name="maintenance_connection">Muse connection</string>
+    <string name="maintenance_update">Update the app</string>
+    <string name="maintenance_information">Information</string>
+    <string name="maintenance_exit">Leave the kiosk</string>
+
 </resources>
