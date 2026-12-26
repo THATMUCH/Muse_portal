@@ -41,7 +41,7 @@ class DiagnosticsPanel(private val activity: Activity, root: FrameLayout) {
     ).apply { setOnClickListener { copyLines() } }
     private val closeButton = Ui.pill(
         activity,
-        activity.getString(R.string.diagnostics_close),
+        activity.getString(R.string.common_close),
         Ui.SURFACE
     ).apply { setOnClickListener { dismiss() } }
     private val panel = FrameLayout(activity).apply {
