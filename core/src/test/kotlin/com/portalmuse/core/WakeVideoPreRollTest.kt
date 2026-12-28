@@ -13,7 +13,9 @@ class WakeVideoPreRollTest {
         val connectedAt = 4_000L
         val beepAt = 80L
         val times = capturedAt(100)
-        val kept = times.filter { WakeVideoPreRoll.keeps(it, connectedAt, beepAt) }
+        val kept = times.filter {
+            WakeVideoPreRoll.keeps(it, connectedAt, beepAt, mode = WakePreRollMode.GRADUAL)
+        }
         assertEquals(times.filter { it < beepAt || it >= beepAt + WakeVideoPreRoll.BEEP_MILLIS }, kept)
         assertTrue(0L in kept)
         assertTrue(times.last() in kept)
@@ -23,7 +25,9 @@ class WakeVideoPreRollTest {
     @Test fun theTurnCueIsDroppedAsWell() {
         val times = capturedAt(20)
         val kept = times.filter {
-            WakeVideoPreRoll.keeps(it, connectedAtMillis = 800, beepAtMillis = 0, turnAtMillis = 200)
+            WakeVideoPreRoll.keeps(
+                it, connectedAtMillis = 800, beepAtMillis = 0, mode = WakePreRollMode.GRADUAL, turnAtMillis = 200,
+            )
         }
         assertTrue(kept.none { it >= 200 && it < 200 + WakeVideoPreRoll.TURN_CUE_MILLIS })
         assertTrue(0L in kept)
@@ -85,17 +89,35 @@ class WakeVideoPreRollTest {
         assertEquals(0L, WakeVideoPreRoll.gapMillis(0, 10_000))
     }
 
-    @Test fun speechLengthIgnoresSilenceAndTheUtteranceKeepsThePauseInsideIt() {
-        val silence = ByteArray(4)
-        val speech = ByteArray(4).also {
-            it[0] = (1_000 and 0xff).toByte()
-            it[1] = (1_000 shr 8).toByte()
-        }
-        val chunks = listOf(silence, speech, silence, speech, silence)
-        assertEquals(2 * WakeVideoPreRoll.FRAME_MILLIS, WakeVideoPreRoll.speechMillis(chunks))
-        assertEquals(0L, WakeVideoPreRoll.speechMillis(listOf(silence, silence)))
-        val spoken = WakeVideoPreRoll.utterance(chunks)
-        assertEquals(speech.size * 3, spoken.size)
-        assertEquals(0, WakeVideoPreRoll.utterance(listOf(silence)).size)
+    private val silence = ByteArray(4)
+    private val speech = ByteArray(4).also {
+        it[0] = (1_000 and 0xff).toByte()
+        it[1] = (1_000 shr 8).toByte()
+    }
+
+    @Test fun compactStartsJustBeforeTheQuestion() {
+        assertEquals(WakePreRollMode.COMPACT, WakeVideoPreRoll.MODE)
+        val question = List(30) { silence } + List(8) { speech } + silence + speech + List(40) { silence }
+        assertEquals(30 - WakeVideoPreRoll.LEAD_CHUNKS, WakeVideoPreRoll.leadingSilence(question))
+        assertEquals(0, WakeVideoPreRoll.leadingSilence(List(8) { speech }))
+        assertEquals(9 * WakeVideoPreRoll.FRAME_MILLIS, WakeVideoPreRoll.speechMillis(question))
+    }
+
+    @Test fun aBeepOrSilenceIsNotAQuestion() {
+        assertEquals(null, WakeVideoPreRoll.leadingSilence(List(100) { silence }))
+        assertEquals(null, WakeVideoPreRoll.leadingSilence(List(7) { speech } + List(90) { silence }))
+    }
+
+    @Test fun compactShortensALongSilenceOnlyWhileBehind() {
+        val compactor = SilenceCompactor()
+        assertTrue(compactor.keeps(speech, behind = true))
+        val pause = List(50) { compactor.keeps(silence, behind = true) }
+        assertEquals(WakeVideoPreRoll.PAUSE_CHUNKS, pause.count { it })
+        assertTrue(pause.take(WakeVideoPreRoll.PAUSE_CHUNKS).all { it })
+        // Speech is never cut, and the pause that follows it starts over.
+        assertTrue(compactor.keeps(speech, behind = true))
+        assertTrue(compactor.keeps(silence, behind = true))
+        // Live, even a long silence goes.
+        repeat(60) { assertTrue(compactor.keeps(silence, behind = false)) }
     }
 }

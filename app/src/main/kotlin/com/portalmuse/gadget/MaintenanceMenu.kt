@@ -153,8 +153,8 @@ class MaintenanceMenu(
             )
             add(
                 Entry(tr(
-                    "Sounds in video calls: ${yes(settings.callSounds)}",
-                    "Sons en appel vidéo : ${yes(settings.callSounds)}",
+                    "Sound when a call connects: ${yes(settings.callSounds)}",
+                    "Son quand l'appel démarre : ${yes(settings.callSounds)}",
                 )) {
                     settings.callSounds = !settings.callSounds
                     voiceMenu()

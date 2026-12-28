@@ -3,6 +3,7 @@ package com.portalmuse.gadget
 import android.media.AudioRecord
 import android.util.Log
 import com.portalmuse.core.PreRoll
+import com.portalmuse.core.SilenceCompactor
 import com.portalmuse.core.Upsampler
 import com.portalmuse.core.WakePreRollMode
 import com.portalmuse.core.WakeVideoPreRoll
@@ -29,8 +30,6 @@ class WakeMic(
     @Volatile private var turnAtMillis = 0L
     private var alignedMode: WakePreRollMode? = null
     private var releasedMillis = 0L
-    /** Speech said while connecting, at 16 kHz, or null when there was none. Not logged. */
-    @Volatile private var utterance: ByteArray? = null
     private val preRoll = PreRoll(::capture, KEPT_FRAMES)
 
     /** The wake beep is about to play. Chunks from this moment for [WakeVideoPreRoll.BEEP_MILLIS] are not sent. */
@@ -48,46 +47,59 @@ class WakeMic(
         preRoll.skip(at, at + WakeVideoPreRoll.TURN_CUE_MILLIS)
     }
 
-    /** What was said while connecting, at 16 kHz, once [align] has run. Null when that stretch was silence. */
-    fun capturedUtterance(): ByteArray? = utterance
-
     /**
-     * When the media path connects. [WakePreRollMode.GRADUAL] keeps the backlog, apart from the wake beep and
-     * the turn cue. [WakePreRollMode.LIVE] keeps only the short tail. [WakePreRollMode.CATCH_UP] leaves the
-     * queue as it is. A voice call never calls this.
+     * When the media path connects. [WakePreRollMode.COMPACT] keeps the backlog from just before the first speech
+     * and shortens its silences as it goes; with nothing said it keeps only the tail, as [WakePreRollMode.LIVE].
+     * [WakePreRollMode.GRADUAL] keeps the backlog, apart from the wake beep and the turn cue.
+     * [WakePreRollMode.CATCH_UP] leaves the queue as it is. A voice call never calls this.
      */
     fun align(mode: WakePreRollMode) {
-        alignedMode = mode
         var total = 0
         val connectedAt = System.currentTimeMillis()
-        val kept = preRoll.retain { capturedAt ->
+        var kept = preRoll.retain { capturedAt ->
             total++
             WakeVideoPreRoll.keeps(
                 capturedAt, connectedAt, beepAtMillis, mode, turnAtMillis = turnAtMillis,
             )
         }
         val speech = WakeVideoPreRoll.speechMillis(kept)
-        val spoken = Upsampler.to16k(WakeVideoPreRoll.utterance(kept))
-        utterance = spoken.takeIf { it.isNotEmpty() }
-        // Duration only. The sound itself is not logged.
-        Log.i("PortalMuse", "wake pre-roll: ${mode.name}, kept ${kept.size} of $total, speech $speech ms")
+        var applied = mode
+        if (mode == WakePreRollMode.COMPACT) {
+            val skip = WakeVideoPreRoll.leadingSilence(kept)
+            if (skip == null) {
+                applied = WakePreRollMode.LIVE
+                kept = preRoll.retain { WakeVideoPreRoll.keeps(it, connectedAt, beepAtMillis, applied) }
+            } else {
+                var index = 0
+                preRoll.retain { index++ >= skip }
+                kept = kept.drop(skip)
+                preRoll.filter = SilenceCompactor()::keeps
+            }
+        }
+        alignedMode = applied
+        // Counts only. The sound itself is not logged.
+        Log.i("PortalMuse", "wake pre-roll: ${applied.name}, kept ${kept.size} of $total, speech $speech ms")
         val queued = preRoll.pending() * WakeVideoPreRoll.FRAME_MILLIS
-        val gap = if (mode == WakePreRollMode.GRADUAL) {
+        val gap = if (applied == WakePreRollMode.GRADUAL) {
             WakeVideoPreRoll.gapMillis(queued, releasedMillis)
         } else {
-            WakeVideoPreRoll.paceMillis(mode)
+            WakeVideoPreRoll.paceMillis(applied)
         }
         pace(gap)
     }
 
     /**
      * Before each chunk a video call sends. [WakePreRollMode.GRADUAL] eases the gap as the backlog drains.
-     * A voice call never calls this, so its gap stays the one it started with.
+     * [WakePreRollMode.COMPACT] keeps real time while behind. A voice call never calls this, so its gap stays
+     * the one it started with.
      */
     fun follow() {
-        if (alignedMode != WakePreRollMode.GRADUAL) return
         val queued = preRoll.pending() * WakeVideoPreRoll.FRAME_MILLIS
-        pace(WakeVideoPreRoll.gapMillis(queued, releasedMillis))
+        when (alignedMode) {
+            WakePreRollMode.GRADUAL -> pace(WakeVideoPreRoll.gapMillis(queued, releasedMillis))
+            WakePreRollMode.COMPACT -> pace(if (queued > WakeVideoPreRoll.FRAME_MILLIS) WakeVideoPreRoll.FRAME_MILLIS else 0L)
+            else -> Unit
+        }
     }
 
     /** A video call has handed one chunk to the sender. */
