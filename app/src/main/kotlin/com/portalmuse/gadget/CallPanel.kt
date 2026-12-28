@@ -45,6 +45,8 @@ class CallPanel(
     private val onWakeFailed: () -> Unit = {},
     /** Words already captured while connecting, sent as a voice note after Muse set them aside. */
     private val onCaptured: (ByteArray) -> Unit = {},
+    /** First words of a hidden wake call: true if they were a quick action and the call should close. */
+    private val onQuickHeard: (String) -> Boolean = { false },
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -56,6 +58,8 @@ class CallPanel(
     private var speaking = false
     private var wakeCall = false
     private var videoCall = false
+    /** Wake call kept off the conversation screen until the first words are known. */
+    private var hiddenWake = false
     /** The conversation on screen, one entry per turn: never saved or logged. */
     private class Line(val fromUser: Boolean, var text: String, var ignored: Boolean = false)
     private val lines = LinkedHashMap<String, Line>()
@@ -179,15 +183,19 @@ class CallPanel(
 
     val isOpen get() = panel.visibility == View.VISIBLE
 
+    /** A call is running, even while the conversation screen stays hidden for a quick action. */
+    val inCall get() = call != null || releasing != null || hiddenWake
+
     val holdsAudio get() = releasing != null
 
     fun reloadAvatar() = avatar.reload()
 
     /** Opens the screen and calls. [wakeMic]: opened by voice, the microphone is already capturing. */
-    fun open(wakeMic: WakeMic? = null, video: Boolean = settings.videoCalls) {
+    fun open(wakeMic: WakeMic? = null, video: Boolean = settings.videoCalls, hidden: Boolean = false) {
         wakeCall = wakeMic != null
+        hiddenWake = hidden && wakeMic != null
         main.removeCallbacks(autoClose)
-        panel.visibility = View.VISIBLE
+        panel.visibility = if (hiddenWake) View.GONE else View.VISIBLE
         onVisibility()
         avatar.state = AvatarView.State.WORKING
         avatar.active = true
@@ -202,6 +210,8 @@ class CallPanel(
         museOpen = null
         exchange = TileExchange()
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            hiddenWake = false
+            panel.visibility = View.VISIBLE
             wakeMic?.close()
             Trace.error(DiagFormat.microphone(false))
             stopped(tr(
@@ -219,7 +229,7 @@ class CallPanel(
         videoCall = video
         status.text = if (wakeCall) tr("I'm listening, go ahead…", "Je vous écoute, parlez…") else "Connexion…"
         show(interrupt = false, inCall = true)
-        showVideo(video)
+        if (!hiddenWake) showVideo(video)
         lateinit var started: MuseCall
         started = MuseCall(
             activity.applicationContext,
@@ -241,11 +251,22 @@ class CallPanel(
             },
         )
         call = started
+        started.handleLocal = !hiddenWake
         started.start()
     }
 
+    /** Shows the conversation that was kept hidden while the first words were classified. */
+    fun reveal() {
+        if (!hiddenWake) return
+        hiddenWake = false
+        call?.handleLocal = true
+        panel.visibility = View.VISIBLE
+        showVideo(videoCall)
+        onVisibility()
+    }
+
     fun onPermissionResult(requestCode: Int, granted: Boolean) {
-        if (requestCode == MICROPHONE_REQUEST && granted && isOpen) open()
+        if (requestCode == MICROPHONE_REQUEST && granted && (isOpen || hiddenWake)) open()
     }
 
     /** Hangs up if there is a call, then closes. */
@@ -262,6 +283,7 @@ class CallPanel(
         voiceCue.state = CueView.State.IDLE
         showVideo(false)
         panel.visibility = View.GONE
+        hiddenWake = false
         avatar.active = false
         onVisibility()
     }
@@ -402,6 +424,28 @@ class CallPanel(
         }
 
     private fun received(event: CallEvent) {
+        if (hiddenWake) {
+            when (event) {
+                is CallEvent.Heard -> if (event.final) {
+                    if (onQuickHeard(event.text)) {
+                        hiddenWake = false
+                        close()
+                        return
+                    }
+                    if (!com.portalmuse.core.QuickIntent.onlyWake(event.text, settings.museName, settings.wakeName)) {
+                        reveal()
+                    } else {
+                        return
+                    }
+                } else {
+                    return
+                }
+                is CallEvent.Words, is CallEvent.Speaking -> reveal()
+                is CallEvent.Local -> return
+                else -> return
+            }
+            if (hiddenWake) return
+        }
         if (event is CallEvent.Local) {
             // The Muse then drops the sentence, as it is not its to answer.
             doneHere = true
@@ -513,6 +557,7 @@ class CallPanel(
     }
 
     private fun stopped(message: String, closeAfterMillis: Long) {
+        if (hiddenWake) reveal()
         main.removeCallbacks(backToListening)
         videoCue.state = CueView.State.IDLE
         voiceCue.state = CueView.State.IDLE

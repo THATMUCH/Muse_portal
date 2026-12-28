@@ -170,6 +170,18 @@ class MaintenanceMenu(
                 },
             )
             add(
+                Entry(activity.getString(
+                    if (settings.quickActions) R.string.quick_actions_on else R.string.quick_actions_off,
+                )) {
+                    settings.quickActions = !settings.quickActions
+                    QuickStore.load(activity)
+                    QuickStore.registry.enabled = settings.quickActions
+                    QuickStore.persist(activity)
+                    voiceMenu()
+                },
+            )
+            add(Entry(activity.getString(R.string.quick_phrases), ::quickPhrases))
+            add(
                 Entry(tr(
                     "If the wake call does not go through, send a voice note: ${yes(settings.voiceNoteFallback)}",
                     "Si l'appel du mot de réveil n'aboutit pas, envoyer une note vocale : ${yes(settings.voiceNoteFallback)}",
@@ -198,6 +210,39 @@ class MaintenanceMenu(
             )
         },
     )
+
+    private fun quickPhrases() {
+        QuickStore.load(activity)
+        val builtIn = listOf(
+            activity.getString(R.string.quick_builtin_volume),
+            activity.getString(R.string.quick_builtin_brightness),
+            activity.getString(R.string.quick_builtin_screen),
+            activity.getString(R.string.quick_builtin_widgets),
+        )
+        val custom = QuickStore.registry.phrases()
+        val labels = builtIn + custom.map { phrase ->
+            phrase.phrase + " → " + phrase.steps.joinToString { it.describe() }
+        } + if (custom.isEmpty()) listOf(activity.getString(R.string.quick_phrases_none)) else emptyList()
+        dialog()
+            .setTitle(R.string.quick_phrases)
+            .setItems(labels.toTypedArray()) { _, which ->
+                val index = which - builtIn.size
+                if (index in custom.indices) {
+                    val phrase = custom[index].phrase
+                    confirm(
+                        activity.getString(R.string.quick_remove_title, phrase),
+                        activity.getString(R.string.quick_remove_detail),
+                        activity.getString(R.string.quick_remove),
+                    ) {
+                        QuickStore.removeAndSave(activity, phrase)
+                        toast(activity.getString(R.string.quick_removed, phrase))
+                    }
+                }
+            }
+            .setNegativeButton(R.string.common_close, null)
+            .setNeutralButton(tr("Back", "Retour")) { _, _ -> voiceMenu() }
+            .show()
+    }
 
     private fun rightsMenu(): Unit = list(
         tr("What Muse may do", "Ce que Muse peut faire"),
@@ -608,6 +653,7 @@ class MaintenanceMenu(
         Recipes.clear(activity)
         CountdownStore.clear(activity)
         settings.forgetChatSession()
+        QuickStore.forget(activity)
         BleCentral.closeAll()
         settings.forgetBluetoothDevices()
         settings.customShortcuts = emptyList()

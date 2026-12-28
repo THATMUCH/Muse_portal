@@ -105,6 +105,21 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("video_calls", true)
         set(value) = prefs.edit().putBoolean("video_calls", value).apply()
 
+    /** After the wake phrase, a short request is done on the device without opening a conversation. */
+    var quickActions: Boolean
+        get() = prefs.getBoolean("quick_actions", true)
+        set(value) = prefs.edit().putBoolean("quick_actions", value).apply()
+
+    /** Registered quick-action phrases, as JSON. */
+    var quickPhrasesJson: String
+        get() = prefs.getString("quick_phrases", "[]") ?: "[]"
+        set(value) = prefs.edit().putString("quick_phrases", value).apply()
+
+    /** Screen brightness, 10 to 100. `-1`: the system's own level, until a quick action changes it. */
+    var screenBrightness: Int
+        get() = prefs.getInt("screen_brightness", -1).let { if (it < 0) -1 else it.coerceIn(10, 100) }
+        set(value) = prefs.edit().putInt("screen_brightness", value.coerceIn(10, 100)).apply()
+
     /**
      * After the wake phrase, if the call hears nothing or cannot connect, open a voice note instead.
      * On until turned off: that path is the same one as a typed message.

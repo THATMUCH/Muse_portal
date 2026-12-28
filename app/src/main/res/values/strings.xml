@@ -22,4 +22,27 @@
     <string name="maintenance_information">Information</string>
     <string name="maintenance_exit">Leave the kiosk</string>
 
+    <!-- Quick actions -->
+    <string name="quick_actions_on">Quick actions: on</string>
+    <string name="quick_actions_off">Quick actions: off</string>
+    <string name="quick_phrases">Quick action phrases</string>
+    <string name="quick_phrases_none">No phrase registered with Muse yet.</string>
+    <string name="quick_builtin_volume">Volume: up, down, a little louder or quieter</string>
+    <string name="quick_builtin_brightness">Screen: brighter, darker, a little</string>
+    <string name="quick_builtin_screen">Screen off, sleep, night mode</string>
+    <string name="quick_builtin_widgets">Show or hide a widget or panel by name</string>
+    <string name="quick_remove_title">Remove “%1$s”?</string>
+    <string name="quick_remove_detail">This phrase will no longer run on the device.</string>
+    <string name="quick_remove">Remove</string>
+    <string name="quick_removed">Removed “%1$s”.</string>
+    <string name="quick_volume_up">Volume up</string>
+    <string name="quick_volume_down">Volume down</string>
+    <string name="quick_brightness_up">Screen brighter</string>
+    <string name="quick_brightness_down">Screen darker</string>
+    <string name="quick_screen_off">Screen off</string>
+    <string name="quick_screen_on">Screen on</string>
+    <string name="quick_night">Night mode</string>
+    <string name="quick_shown">Showing %1$s</string>
+    <string name="quick_hidden">Hid %1$s</string>
+
 </resources>

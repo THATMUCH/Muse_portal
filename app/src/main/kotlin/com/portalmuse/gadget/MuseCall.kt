@@ -53,6 +53,8 @@ class MuseCall(
     @Volatile private var cancelled = false
     @Volatile private var call: VoiceCall? = null
     @Volatile private var videoCall: VideoCall? = null
+    /** False while a wake call is waiting to see if the first words are a quick action. */
+    @Volatile var handleLocal = true
     @Volatile var silentSpeaker = false
         private set
 
@@ -183,8 +185,10 @@ class MuseCall(
     /** The volume is set here; the screen gets everything else too. */
     private fun event(event: CallEvent) {
         if (event is CallEvent.Local) {
-            Handler(Looper.getMainLooper()).post {
-                LocalActions.apply(context, event.request) { ScreenBridge.presenter?.homeChanged(it) }
+            if (handleLocal) {
+                Handler(Looper.getMainLooper()).post {
+                    LocalActions.apply(context, event.request) { ScreenBridge.presenter?.homeChanged(it) }
+                }
             }
         }
         onEvent(event)

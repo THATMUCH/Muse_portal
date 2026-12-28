@@ -22,17 +22,28 @@ class NightDimmer(private val activity: Activity, root: FrameLayout) {
         root.addView(veil, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
+    /** Window brightness while the screen is lit, 0.1 to 1; `null` leaves the system's level. */
+    var brightness: Float? = null
+        set(value) {
+            field = value?.coerceIn(0.1f, 1f)
+            if (!dimmed) applyLight()
+        }
+
     var dimmed = false
         set(value) {
             if (field == value) return
             field = value
             veil.visibility = if (value) View.VISIBLE else View.GONE
-            activity.window.attributes = activity.window.attributes.apply {
-                screenBrightness = if (value) {
-                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
-                } else {
-                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
+            applyLight()
+        }
+
+    private fun applyLight() {
+        activity.window.attributes = activity.window.attributes.apply {
+            screenBrightness = if (dimmed) {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+            } else {
+                brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
         }
+    }
 }

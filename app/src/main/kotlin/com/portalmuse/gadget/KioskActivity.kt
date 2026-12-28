@@ -4,6 +4,8 @@ import com.portalmuse.core.Countdown
 import com.portalmuse.core.RecipeMove
 import com.portalmuse.core.Room
 import com.portalmuse.core.Routine
+import com.portalmuse.core.QuickAction
+import com.portalmuse.core.QuickStep
 import com.portalmuse.core.Widget
 import com.portalmuse.core.TileSet
 import com.portalmuse.core.Stations
@@ -106,7 +108,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     private val ticker = object : Runnable {
         override fun run() {
             refreshAmbience()
-            if (::phone.isInitialized && !phone.isOpen && !conversation.isOpen) Proactive.check(this@KioskActivity)
+            if (::phone.isInitialized && !phone.inCall && !conversation.isOpen) Proactive.check(this@KioskActivity)
             if (SystemClock.elapsedRealtime() - homeLightsAt >= HOME_LIGHTS_MS) showLightsOnHome()
             // A new day changes the count.
             if (countedOn != LocalDate.now()) showCountdownsOnHome()
@@ -165,6 +167,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             onHangUp = { shown.close() },
             onWakeFailed = { conversation.listenFromWake() },
             onCaptured = { conversation.sendCaptured(it) },
+            onQuickHeard = ::takeQuickAction,
         ) {
             conversation.covered = phone.isOpen
             updateListening()
@@ -182,6 +185,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         apps = AppPanel(this, root) { panelsChanged() }
         photoFrame = PhotoFrame(this, root)
         dimmer = NightDimmer(this, root)
+        applyStoredBrightness()
+        QuickStore.load(this)
         // A question and the banners go above everything, even at night.
         photos = PhotoPanel(this, root) {
             updateListening()
@@ -234,7 +239,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** Turned upright or back: the screens are built again, unless a call or a conversation is going on. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (newConfig.orientation != orientationShown && ::phone.isInitialized && !phone.isOpen && !conversation.isOpen) {
+        if (newConfig.orientation != orientationShown && ::phone.isInitialized && !phone.inCall && !conversation.isOpen) {
             recreate()
         }
     }
@@ -344,7 +349,7 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     private fun updateListening() {
         if (!::wakeHint.isInitialized || !::phone.isInitialized) return
-        val wanted = resumed && hasWindowFocus() && settings.wakeWord && !conversation.isOpen && !phone.isOpen &&
+        val wanted = resumed && hasWindowFocus() && settings.wakeWord && !conversation.isOpen && !phone.inCall &&
             !phone.holdsAudio && !(::photos.isInitialized && photos.isOpen) &&
             !PairingStatus.open && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             SecretStore(this).pairing != null
@@ -388,7 +393,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         shown.bottomRoom = conversation.isOpen || phone.isOpen
         apps.bottomRoom = conversation.isOpen || phone.isOpen
         page.bottomRoom = conversation.isOpen || phone.isOpen
-        RadioCenter.hold(phone.isOpen || conversation.isOpen || AlarmCenter.ringing != null)
+        RadioCenter.hold(phone.inCall || conversation.isOpen || AlarmCenter.ringing != null)
         lastUse = SystemClock.elapsedRealtime()
         refreshAmbience()
         pauseHomeAvatar()
@@ -396,7 +401,7 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     /** A panel asks for attention: no photo frame and no dimming. */
     private fun busy() =
-        phone.isOpen || conversation.isOpen || shown.isOpen || questions.isOpen || photos.isOpen || apps.isOpen ||
+        phone.inCall || conversation.isOpen || shown.isOpen || questions.isOpen || photos.isOpen || apps.isOpen ||
             feed.isOpen || hub.isOpen || alarm.isOpen || wakeUp.isOpen || page.isOpen || lights.isOpen || tiles.isOpen || recipe.isOpen || PairingStatus.open
 
     /** Applies night mode and opens or closes the photo frame, depending on the time and inactivity. */
@@ -437,7 +442,7 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     /** Shows the exchange when it can; during a call or a conversation the message leaves quietly. */
     private fun toPhone(message: String) {
-        if (!conversation.isOpen && !phone.isOpen) return conversation.sendShortcut(message)
+        if (!conversation.isOpen && !phone.inCall) return conversation.sendShortcut(message)
         val chat = MuseSession.chat(settings.chatSession())
             ?: return Toast.makeText(this, tr("Muse is unreachable.", "Muse est injoignable."), Toast.LENGTH_LONG).show()
         Toast.makeText(this, tr("Sending to your phone…", "Envoi vers votre téléphone…"), Toast.LENGTH_LONG).show()
@@ -652,7 +657,7 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     override fun showFeed() {
         // During a call, the feed waits to be opened: it would hide Muse.
-        if (phone.isOpen) return
+        if (phone.inCall) return
         photoFrame.close()
         conversation.close()
         feed.open()
@@ -723,6 +728,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         showCountdownsOnHome()
         showLightsOnHome()
         feed.refresh()
+        applyStoredBrightness()
         refreshAmbience()
     }
 
@@ -799,6 +805,75 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** A "data" address holds no quote or line break. */
     private fun quote(value: String?) = value?.let { "\"$it\"" } ?: "null"
 
+    private fun applyStoredBrightness() {
+        dimmer.brightness = settings.screenBrightness.takeIf { it >= 0 }?.div(100f)
+    }
+
+    private fun applyQuickStep(step: QuickStep) {
+        when (step) {
+            is QuickStep.Volume -> {
+                val points = if (step.small) QuickAction.VOLUME_SMALL else QuickAction.VOLUME_STEP
+                Loudness.apply(this, com.portalmuse.core.VolumeRequest.Change(if (step.up) points else -points))
+            }
+            is QuickStep.VolumeSet -> Loudness.set(this, step.percent, show = true)
+            is QuickStep.Brightness -> {
+                val points = if (step.small) QuickAction.BRIGHTNESS_SMALL else QuickAction.BRIGHTNESS_STEP
+                val current = settings.screenBrightness.takeIf { it >= 0 } ?: 80
+                settings.screenBrightness = (current + if (step.up) points else -points).coerceIn(10, 100)
+                applyStoredBrightness()
+            }
+            is QuickStep.BrightnessSet -> {
+                settings.screenBrightness = step.percent.coerceIn(10, 100)
+                applyStoredBrightness()
+            }
+            QuickStep.ScreenOff -> {
+                settings.changeNight { it.force(true, Clock.minuteOfDay(), System.currentTimeMillis()) }
+                homeChanged(true)
+            }
+            is QuickStep.Night -> {
+                val nowNight = settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())
+                val on = step.on ?: !nowNight
+                settings.changeNight { it.force(on, Clock.minuteOfDay(), System.currentTimeMillis()) }
+                homeChanged(on)
+            }
+            is QuickStep.Show -> showNamed(step.target, true)
+            is QuickStep.Hide -> showNamed(step.target, false)
+        }
+    }
+
+    private fun showNamed(name: String, show: Boolean) {
+        val id = com.portalmuse.core.QuickIntent.resolve(name, com.portalmuse.core.QuickIntent.defaultTargets()) ?: name
+        when (id) {
+            "lights" -> if (show) lights.open() else lights.close()
+            "feed" -> if (show) showFeed() else feed.close()
+            "radio" -> if (show) chooseRadio() else RadioCenter.stop()
+            "recipe" -> if (show) showRecipe() else recipe.close()
+            "apps" -> if (show) apps.showList() else apps.close()
+            "photos" -> if (show) photoFrame.close() else photoFrame.close()
+            "messages" -> if (show) conversation.showHistory() else conversation.close()
+            else -> {
+                val hidden = settings.hiddenWidgets.toMutableSet()
+                if (show) hidden.remove(id) else hidden.add(id)
+                settings.hiddenWidgets = hidden
+                homeChanged(false)
+            }
+        }
+    }
+
+    private fun confirmation(action: QuickAction): String = when (action) {
+        is QuickAction.Volume -> getString(
+            if (action.up) R.string.quick_volume_up else R.string.quick_volume_down,
+        )
+        is QuickAction.Brightness -> getString(
+            if (action.up) R.string.quick_brightness_up else R.string.quick_brightness_down,
+        )
+        QuickAction.ScreenOff -> getString(R.string.quick_screen_off)
+        QuickAction.ScreenOn -> getString(R.string.quick_screen_on)
+        is QuickAction.Night -> getString(R.string.quick_night)
+        is QuickAction.Show -> getString(R.string.quick_shown, action.target)
+        is QuickAction.Hide -> getString(R.string.quick_hidden, action.target)
+    }
+
     private fun woken(mic: WakeMic) {
         page.close()
         listener?.stop()
@@ -810,7 +885,26 @@ class KioskActivity : Activity(), ScreenPresenter {
         apps.close()
         feed.close()
         lights.close()
-        phone.open(mic)
+        phone.open(mic, hidden = settings.quickActions)
+    }
+
+    /** True if the first words after the wake phrase were a quick action. */
+    private fun takeQuickAction(said: String): Boolean {
+        if (!settings.quickActions) return false
+        QuickStore.load(this)
+        val match = QuickStore.registry.match(said, settings.museName, settings.wakeName) ?: return false
+        val steps = when (match) {
+            is com.portalmuse.core.QuickMatch.Custom -> match.phrase.steps
+            is com.portalmuse.core.QuickMatch.BuiltIn -> com.portalmuse.core.QuickRegistry.stepsOf(match.action)
+        }
+        for (step in steps) applyQuickStep(step)
+        val label = when (match) {
+            is com.portalmuse.core.QuickMatch.Custom -> match.phrase.phrase
+            is com.portalmuse.core.QuickMatch.BuiltIn -> confirmation(match.action)
+        }
+        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
+        lastUse = SystemClock.elapsedRealtime()
+        return true
     }
 
     private fun listeningFailed(reason: String) {
@@ -837,7 +931,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             recipe.isOpen -> recipe.close()
             photoFrame.isOpen -> photoFrame.close()
             shown.isOpen -> shown.close()
-            phone.isOpen -> phone.close()
+            phone.inCall -> phone.close()
             conversation.isOpen -> conversation.close()
             web.canGoBack() -> web.goBack()
         }
