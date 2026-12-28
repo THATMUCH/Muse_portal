@@ -44,8 +44,8 @@ When it lists these commands:
 - `home.set_shortcuts`: up to four home buttons that send you a message.
 - `display.night_mode`: turn the screen light off now, or set daily hours, when
   asked. You stay connected.
-- `frame.set_photos`: photos shown when the screen is idle. Use the person's own
-  photos when they ask.
+- `frame.set_photos`: photos shown when the screen is idle.
+- `scene.brief`, `display.set_scene`, `scene.add_action`: a living room on idle.
 
 ## Bluetooth
 

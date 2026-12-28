@@ -220,6 +220,7 @@ bridge. A **Lights** tile then appears under **More**.
 | `routine.run` | Good morning, good night, leaving | always (lights only if allowed) |
 | `lights.list`, `lights.set` | Hue rooms: on, off, brightness | once a bridge is paired; can be refused |
 | `display.night_mode`, `home.set_shortcuts`, `frame.set_photos` | Night, quick actions, photo frame | screen |
+| `scene.brief`, `display.set_scene`, `display.clear_scene`, `scene.*` | Living standby room: brief, loops, one-shot clips | screen |
 | `feed.set`, `apps.*` | Feed page; small touch apps | screen |
 | `camera.capture` | One photo, only after two taps on screen | off by default |
 | `ble.*` | Bluetooth LE; each new device approved on screen | off by default |

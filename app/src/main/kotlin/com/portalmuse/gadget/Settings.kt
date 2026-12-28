@@ -5,6 +5,7 @@ import com.portalmuse.core.TextSize
 import com.portalmuse.core.Theme
 import com.portalmuse.core.Identity
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.SceneQuality
 import com.portalmuse.core.Shortcut
 import org.json.JSONArray
 import org.json.JSONException
@@ -176,6 +177,16 @@ class Settings(context: Context) {
     var screenAllowed: Boolean
         get() = prefs.getBoolean("screen_allowed", true)
         set(value) = prefs.edit().putBoolean("screen_allowed", value).apply()
+
+    /** Living standby room: on until the owner turns it off. Without videos the classic idle screen stays. */
+    var animatedRoom: Boolean
+        get() = prefs.getBoolean("animated_room", true)
+        set(value) = prefs.edit().putBoolean("animated_room", value).apply()
+
+    /** Size Muse is asked to generate room videos at. */
+    var sceneQuality: SceneQuality
+        get() = SceneQuality.byId(prefs.getString("scene_quality", null))
+        set(value) = prefs.edit().putString("scene_quality", value.id).apply()
 
     /** The home buttons chosen by Muse; empty for the original ones. */
     var customShortcuts: List<Shortcut>

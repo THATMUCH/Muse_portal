@@ -30,6 +30,7 @@ import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.DeviceCommands
 import com.portalmuse.core.DeviceDescription
 import com.portalmuse.core.DisplayCommands
+import com.portalmuse.core.SceneCommands
 import com.portalmuse.core.FeedCommands
 import com.portalmuse.core.HomeCommands
 import com.portalmuse.core.CountdownCommands
@@ -144,6 +145,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
                 arrayOf(
                     DisplayCommands(screen),
                     AssistantCommands(screen) { Clock.minuteOfDay() to System.currentTimeMillis() },
+                    SceneCommands(screen) { Clock.minuteOfDay() },
                     CardCommands(screen),
                     HandoffCommands(screen),
                     TileCommands(screen),
@@ -255,6 +257,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
                 revoked = true
                 AvatarStore.clear(context)
                 FrameStore.clear(context)
+                SceneStore.clear(context)
                 AppStore.clear(context)
                 FeedStore.clear(context)
                 CardStore.clear(context)

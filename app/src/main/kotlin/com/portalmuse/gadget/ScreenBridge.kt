@@ -37,9 +37,16 @@ import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
 import com.portalmuse.core.PictureSource
 import com.portalmuse.core.Question
+import com.portalmuse.core.SceneCatalog
+import com.portalmuse.core.SceneHost
+import com.portalmuse.core.SceneQuality
+import com.portalmuse.core.SceneSave
+import com.portalmuse.core.SceneCommands
 import com.portalmuse.core.ScreenHost
 import com.portalmuse.core.Shortcut
+import com.portalmuse.core.VmFileClient
 import com.portalmuse.core.WebImages
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -85,12 +92,15 @@ interface ScreenPresenter {
 
     /** Shortcuts, night mode or photo frame changed. [dimNow]: night was just requested. */
     fun homeChanged(dimNow: Boolean)
+
+    /** Plays a one-shot room clip; false if the room cannot show it. */
+    fun playSceneAction(name: String): Boolean
 }
 
 /** Connects the commands received from Muse to the kiosk, when it is on screen, and to the settings. */
 class ScreenBridge(context: Context) :
     ScreenHost, AssistantHost, CameraHost, HomeHost, AppHost, FeedHost, CardHost, HandoffHost, AlarmHost, RadioHost,
-    TileHost, RoutineHost, RecipeHost, CountdownHost {
+    TileHost, RoutineHost, RecipeHost, CountdownHost, SceneHost {
     private val context = context.applicationContext
     private val settings = Settings(this.context)
     private val log: (String) -> Unit = { Log.i(TAG, "screen: $it") }
@@ -194,6 +204,66 @@ class ScreenBridge(context: Context) :
     override fun clearFrame() {
         FrameStore.clear(context)
         changed()
+    }
+
+    override fun enabled() = settings.animatedRoom && settings.screenAllowed
+
+    override fun quality(): SceneQuality = settings.sceneQuality
+
+    override fun catalog(): SceneCatalog = SceneStore.catalog(context)
+
+    override fun loadVideo(path: String): Any? {
+        val session = MuseSession.live() ?: return null
+        val file = File(context.cacheDir, "scene-download.mp4")
+        return try {
+            file.outputStream().use { out ->
+                if (VmFileClient(session, timeoutMillis = 60_000).download(path, SceneCommands.MAX_VIDEO, out) {
+                        Log.i(TAG, "screen: $it")
+                    }
+                ) {
+                    file
+                } else {
+                    file.delete()
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "screen: scene download failed (${e.javaClass.simpleName})")
+            file.delete()
+            null
+        }
+    }
+
+    override fun saveScene(video: Any, night: Boolean): SceneSave? {
+        val saved = SceneStore.saveScene(context, video as File, night, settings.sceneQuality)
+        if (saved != null) {
+            log("scene saved")
+            changed()
+        }
+        return saved
+    }
+
+    override fun clearScene(which: String) {
+        SceneStore.clearScene(context, which)
+        changed()
+    }
+
+    override fun saveAction(name: String, video: Any): SceneSave? {
+        val saved = SceneStore.saveAction(context, name, video as File, settings.sceneQuality)
+        if (saved != null) {
+            log("scene clip saved")
+            changed()
+        }
+        return saved
+    }
+
+    override fun removeAction(name: String) = SceneStore.removeAction(context, name).also { if (it) changed() }
+
+    override fun playAction(name: String): Double? {
+        val file = SceneStore.action(context, name, com.portalmuse.core.SceneClock.isNight(Clock.minuteOfDay()))
+            ?: return null
+        if (!onScreen { it.playSceneAction(name) }) return null
+        return SceneStore.seconds(file)
     }
 
     override fun setFeed(items: List<FeedItem>, open: Boolean): Boolean {

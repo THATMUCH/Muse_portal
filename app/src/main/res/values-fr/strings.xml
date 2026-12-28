@@ -22,4 +22,17 @@
     <string name="maintenance_information">Informations</string>
     <string name="maintenance_exit">Quitter le kiosque</string>
 
+    <!-- Standby room -->
+    <string name="room_on">Pièce animée : activée</string>
+    <string name="room_off">Pièce animée : désactivée</string>
+    <string name="room_quality_full">Taille des vidéos de la pièce : normale (1280×800)</string>
+    <string name="room_quality_half">Taille des vidéos de la pièce : réduite (640×400)</string>
+    <string name="room_quality_title">Taille des vidéos de la pièce</string>
+    <string name="room_quality_full_choice">Normale, 1280×800</string>
+    <string name="room_quality_half_choice">Réduite, 640×400, pour économiser le quota vidéo</string>
+    <string name="room_clear">Supprimer les vidéos de la pièce en cache</string>
+    <string name="room_clear_title">Supprimer les vidéos de la pièce ?</string>
+    <string name="room_clear_message">L\'écran de veille reprend le cadre photo jusqu\'à ce que Muse refasse une pièce.</string>
+    <string name="room_cleared">Vidéos de la pièce supprimées.</string>
+
 </resources>
