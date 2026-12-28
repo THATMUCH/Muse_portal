@@ -54,6 +54,9 @@ pictures: on your device you see your own Muse. The interface is in French on a 
 - **Proactive**: a few times a day (07:00, 12:00, 17:00, 20:00) the Portal asks your Muse what deserves
   the screen. Cards appear on the home screen, and between the photos of the idle screen with
   suggestions from the feed. This can be turned off.
+- **Announcements and calls from Muse**: once allowed under **Voice and calls**, Muse can speak a short
+  message on the standby screen (`sound.speak`) or ring with a topic (`muse.call`). Answer, or say yes,
+  to start the conversation. Night mode and Do Not Disturb keep both quiet.
 - **One companion with your phone and computer**: ask your Muse, from anywhere, to leave a note or open
   a web page on the Portal; send what is shown back to your phone with one touch.
 - **Tiles during calls**: after each answer, your Muse is asked to show its facts (a forecast, times,
@@ -212,6 +215,7 @@ bridge. A **Lights** tile then appears under **More**.
 | `timer.*`, `audio.volume` | Kitchen timers and speaker volume | always |
 | `display.show_images`, `show_page`, `close` | Pictures and static pages | screen |
 | `display.notify`, `display.ask` | Banner; approve / reject buttons | screen |
+| `sound.speak`, `muse.call` | Spoken announcement; incoming call from Muse | Maintenance toggle; not at night or in Do Not Disturb |
 | `home.set_cards`, `display.open_url` | Cards (home and idle screen); a public https web page | screen |
 | `alarm.*`, `radio.*` | Wake-up alarms; radio from a fixed list | always |
 | `display.tiles` | Large tiles or a list beside Muse: colours, curves, progress, pictures | screen |

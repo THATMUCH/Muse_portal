@@ -36,10 +36,15 @@ import com.portalmuse.core.NightSettings
 import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
 import com.portalmuse.core.PictureSource
+import com.portalmuse.core.ProactiveAnswer
+import com.portalmuse.core.ProactiveBlock
+import com.portalmuse.core.ProactiveHost
 import com.portalmuse.core.Question
 import com.portalmuse.core.ScreenHost
 import com.portalmuse.core.Shortcut
+import com.portalmuse.core.VmFiles
 import com.portalmuse.core.WebImages
+import android.app.NotificationManager
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -85,12 +90,27 @@ interface ScreenPresenter {
 
     /** Shortcuts, night mode or photo frame changed. [dimNow]: night was just requested. */
     fun homeChanged(dimNow: Boolean)
+
+    /** Subtle standby status while Muse speaks outside a call. */
+    fun announceSpeaking(speaking: Boolean)
+
+    /** Incoming proactive call overlay. False if the screen cannot show it. */
+    fun ringIncoming(topic: String): Boolean
+
+    fun incomingListening()
+
+    fun hideIncoming()
+
+    /** Opens the conversation after Answer or a spoken yes. */
+    fun startAnsweredCall()
+
+    fun stopAnsweredCall()
 }
 
 /** Connects the commands received from Muse to the kiosk, when it is on screen, and to the settings. */
 class ScreenBridge(context: Context) :
     ScreenHost, AssistantHost, CameraHost, HomeHost, AppHost, FeedHost, CardHost, HandoffHost, AlarmHost, RadioHost,
-    TileHost, RoutineHost, RecipeHost, CountdownHost {
+    TileHost, RoutineHost, RecipeHost, CountdownHost, ProactiveHost {
     private val context = context.applicationContext
     private val settings = Settings(this.context)
     private val log: (String) -> Unit = { Log.i(TAG, "screen: $it") }
@@ -281,6 +301,84 @@ class ScreenBridge(context: Context) :
 
     override fun remove(name: String) = AppStore.remove(context, name).also { if (it) changed() }
 
+    override fun block(): ProactiveBlock? {
+        if (!settings.proactiveCalls) return ProactiveBlock.OFF
+        if (settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())) return ProactiveBlock.NIGHT
+        val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        if (filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        ) {
+            return ProactiveBlock.DND
+        }
+        if (proactiveBusy) return ProactiveBlock.BUSY
+        return null
+    }
+
+    override fun loadMp3(path: String): ByteArray? =
+        MuseSession.live()?.let { VmFiles(it).download(path, com.portalmuse.core.PROACTIVE_AUDIO_MAX_BYTES) }
+
+    override fun loadSpeech(messageId: String): ByteArray? {
+        val chat = MuseSession.chat() ?: return null
+        val out = ByteArrayOutputStream()
+        val status = chat.speech(messageId, { chunk ->
+            if (out.size() + chunk.size <= com.portalmuse.core.PROACTIVE_AUDIO_MAX_BYTES) out.write(chunk)
+        })
+        return out.toByteArray().takeIf { it.isNotEmpty() && (status == null || status in 200..299) }
+    }
+
+    override fun announce(mp3: ByteArray?, text: String?): Boolean {
+        proactiveBusy = true
+        if (!onScreen { it.announceSpeaking(true); true }) {
+            proactiveBusy = false
+            return false
+        }
+        log("announcement")
+        return try {
+            playProactive(mp3, text)
+        } finally {
+            onScreen { it.announceSpeaking(false); true }
+        }
+    }
+
+    override fun call(topic: String, mp3: ByteArray?, text: String?): ProactiveAnswer {
+        val answers = LinkedBlockingQueue<ProactiveAnswer>(1)
+        incomingAnswers = answers
+        proactiveBusy = true
+        if (!onScreen { it.ringIncoming(topic) }) {
+            proactiveBusy = false
+            incomingAnswers = null
+            return ProactiveAnswer.NO_ANSWER
+        }
+        log("incoming call")
+        try {
+            playProactive(mp3, text)
+            val early = answers.poll()
+            if (early != null) return early
+            onScreen { it.incomingListening(); it.startAnsweredCall(); true }
+            return answers.poll(com.portalmuse.core.PROACTIVE_LISTEN_MS + 2_000, TimeUnit.MILLISECONDS)
+                ?: ProactiveAnswer.NO_ANSWER.also {
+                    onScreen { it.stopAnsweredCall(); it.hideIncoming(); true }
+                }
+        } finally {
+            incomingAnswers = null
+            onScreen { it.hideIncoming(); true }
+        }
+    }
+
+    private fun playProactive(mp3: ByteArray?, text: String?): Boolean {
+        val player = AnnouncePlayer(context)
+        playing = player
+        return try {
+            when {
+                mp3 != null -> player.playMp3(mp3)
+                !text.isNullOrBlank() -> player.speak(text)
+                else -> false
+            }
+        } finally {
+            if (playing === player) playing = null
+        }
+    }
+
     override fun photo(reason: String?): PhotoResult {
         val answers = LinkedBlockingQueue<PhotoResult>(1)
         if (!onScreen { it.askPhoto(reason) { answer -> answers.offer(answer) } }) {
@@ -316,6 +414,23 @@ class ScreenBridge(context: Context) :
         /** The session is lost: an answer would no longer be sent, so the question disappears. */
         fun cancelQuestion() {
             main.post { presenter?.cancelQuestion() }
+        }
+
+        @Volatile
+        var proactiveBusy = false
+
+        @Volatile
+        var incomingAnswers: LinkedBlockingQueue<ProactiveAnswer>? = null
+
+        @Volatile
+        var playing: AnnouncePlayer? = null
+
+        fun finishIncoming(answer: ProactiveAnswer) {
+            incomingAnswers?.offer(answer)
+        }
+
+        fun stopPlayback() {
+            playing?.stop()
         }
     }
 }

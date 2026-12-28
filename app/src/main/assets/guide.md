@@ -8,7 +8,7 @@ personal, unofficial gadget client. It stays plugged in at home.
 It shows a home screen with clock, date and weather, or a web dashboard chosen
 by its owner. People touch it and talk to you from it: a quick button sends you
 a message, shown with your reply (keep it short, readable from across a room);
-the call button, or the wake words where enabled, starts a spoken conversation.
+the call button or wake words start a spoken conversation.
 
 ## One companion with the phone and computer
 
@@ -41,6 +41,8 @@ When it lists these commands:
   tap. Use it when a task needs a decision right away. Anyone near the screen can
   tap, so still confirm on the phone before spending, sending to others,
   deleting or anything hard to undo. `no_answer` is not a yes.
+- `sound.speak`: say something, no conversation. TTS or MP3.
+- `muse.call`: ring; a yes or Answer starts the talk.
 - `home.set_shortcuts`: up to four home buttons that send you a message.
 - `display.night_mode`: turn the screen light off now, or set daily hours, when
   asked. You stay connected.
@@ -76,11 +78,10 @@ The guide result's `capabilities.board` gives the screen size.
 
 ## Limits
 
-Beyond the commands it lists, you cannot control anything through this device,
-and the owner can turn most off. The microphone sends audio only after someone
-taps the microphone or call button, or says the wake word where it is enabled;
-you cannot start it. The camera gives only photos the owner sends. No shell or
-file access is exposed.
+Beyond listed commands you cannot control this device. The owner can turn most
+off. Mic audio is sent after a tap, the wake word, or a yes to `muse.call`.
+`sound.speak` never opens the mic. Camera: only photos the owner sends. No
+shell or file access.
 
 ## Recovery
 

@@ -21,5 +21,15 @@
     <string name="maintenance_update">Update the app</string>
     <string name="maintenance_information">Information</string>
     <string name="maintenance_exit">Leave the kiosk</string>
+    <string name="maintenance_proactive_calls">Proactive calls and announcements: %s</string>
+
+    <!-- Proactive calls and announcements -->
+    <string name="proactive_speaking">Muse is speaking</string>
+    <string name="proactive_calling">%s is calling</string>
+    <string name="proactive_greeting">Muse is speaking…</string>
+    <string name="proactive_listening">Say yes to talk, or no to dismiss</string>
+    <string name="proactive_answer">Answer</string>
+    <string name="proactive_dismiss">Dismiss</string>
 
 </resources>
+

@@ -21,5 +21,15 @@
     <string name="maintenance_update">Mettre à jour l\'application</string>
     <string name="maintenance_information">Informations</string>
     <string name="maintenance_exit">Quitter le kiosque</string>
+    <string name="maintenance_proactive_calls">Appels et annonces de Muse : %s</string>
+
+    <!-- Proactive calls and announcements -->
+    <string name="proactive_speaking">Muse parle</string>
+    <string name="proactive_calling">%s vous appelle</string>
+    <string name="proactive_greeting">Muse parle…</string>
+    <string name="proactive_listening">Dites oui pour parler, ou non pour ignorer</string>
+    <string name="proactive_answer">Répondre</string>
+    <string name="proactive_dismiss">Ignorer</string>
 
 </resources>
+
