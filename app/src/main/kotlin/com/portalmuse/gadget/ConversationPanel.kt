@@ -25,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import com.portalmuse.core.ChatFailure
+import com.portalmuse.core.SceneState
 import com.portalmuse.core.ChatProgress
 import com.portalmuse.core.ChatResult
 import com.portalmuse.core.DiagFormat
@@ -51,6 +52,7 @@ class ConversationPanel(
     private val onCall: () -> Unit,
     /** "More": the rest of the home screen. */
     private val onMore: () -> Unit,
+    private val onSceneState: (SceneState) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -173,6 +175,22 @@ class ConversationPanel(
 
     val isOpen get() = panel.visibility == View.VISIBLE
 
+    private var roomBehind = false
+
+    fun setRoomBehind(behind: Boolean) {
+        val show = behind && isOpen
+        if (show == roomBehind) return
+        roomBehind = show
+        panel.setBackgroundColor(if (show) Color.TRANSPARENT else Ui.PANEL)
+        if (show) {
+            avatar.active = false
+            avatar.visibility = View.GONE
+        } else if (isOpen) {
+            avatar.reload()
+            avatar.active = true
+        }
+    }
+
     /** A wake call heard nothing or could not connect. Same path as a typed message. */
     fun listenFromWake() {
         Log.i(TAG, "voice note: opened after the call")
@@ -288,6 +306,7 @@ class ConversationPanel(
         avatar.active = true
         reply.text = ""
         asked.visibility = View.GONE
+        onSceneState(SceneState.LISTEN)
     }
 
     private fun stopVoice() {
@@ -301,6 +320,7 @@ class ConversationPanel(
         val chat = chat() ?: return
         for (id in messageIds) voice.add(chat, id)
         avatar.state = AvatarView.State.SPEAKING
+        onSceneState(SceneState.SPEAK)
         hush.visibility = View.VISIBLE
     }
 
@@ -308,6 +328,7 @@ class ConversationPanel(
     private fun finishReading(written: String) {
         main.removeCallbacks(autoClose)
         avatar.state = AvatarView.State.SPEAKING
+        onSceneState(SceneState.SPEAK)
         talk.visibility = View.VISIBLE
         write.visibility = View.VISIBLE
         talkButton(sending = false)
@@ -341,7 +362,10 @@ class ConversationPanel(
         recorder = null
         val wasOpen = isOpen
         panel.visibility = View.GONE
+        panel.setBackgroundColor(Ui.PANEL)
+        roomBehind = false
         avatar.active = false
+        onSceneState(SceneState.IDLE)
         refresh()
         if (wasOpen) onVisibility()
     }
@@ -349,6 +373,7 @@ class ConversationPanel(
     private fun idle(message: String) {
         recorder = null
         avatar.state = AvatarView.State.IDLE
+        onSceneState(SceneState.LISTEN)
         status.text = message
         level.visibility = View.INVISIBLE
         talkButton(sending = false)
@@ -393,6 +418,7 @@ class ConversationPanel(
         if (chat() == null) return unreachable()
         turn++
         avatar.state = AvatarView.State.IDLE
+        onSceneState(SceneState.LISTEN)
         reply.text = ""
         asked.visibility = View.GONE
         say(tr(
@@ -474,6 +500,7 @@ class ConversationPanel(
         reply.text = ""
         say(tr("$name is thinking…", "$name réfléchit…"))
         avatar.state = AvatarView.State.WORKING
+        onSceneState(SceneState.THINK)
         level.visibility = View.INVISIBLE
         talk.visibility = View.GONE
         write.visibility = View.GONE
@@ -508,6 +535,7 @@ class ConversationPanel(
                 "$name lit la réponse…",
             ))
             avatar.state = AvatarView.State.SPEAKING
+            onSceneState(SceneState.SPEAK)
             reply.text = Ui.formatted(progress.text)
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }

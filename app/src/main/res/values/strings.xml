@@ -22,4 +22,17 @@
     <string name="maintenance_information">Information</string>
     <string name="maintenance_exit">Leave the kiosk</string>
 
+    <!-- Standby room -->
+    <string name="room_on">Animated room: on</string>
+    <string name="room_off">Animated room: off</string>
+    <string name="room_quality_full">Room video size: full (1280×800)</string>
+    <string name="room_quality_half">Room video size: half (640×400)</string>
+    <string name="room_quality_title">Room video size</string>
+    <string name="room_quality_full_choice">Full, 1280×800</string>
+    <string name="room_quality_half_choice">Half, 640×400, to save video quota</string>
+    <string name="room_clear">Remove the cached room videos</string>
+    <string name="room_clear_title">Remove the room videos?</string>
+    <string name="room_clear_message">The standby screen goes back to the photo frame until Muse makes a room again.</string>
+    <string name="room_cleared">Room videos removed.</string>
+
 </resources>

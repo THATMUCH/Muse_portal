@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.portalmuse.core.CallEnd
 import com.portalmuse.core.CallEvent
+import com.portalmuse.core.SceneState
 import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
@@ -45,6 +46,7 @@ class CallPanel(
     private val onWakeFailed: () -> Unit = {},
     /** Words already captured while connecting, sent as a voice note after Muse set them aside. */
     private val onCaptured: (ByteArray) -> Unit = {},
+    private val onSceneState: (SceneState) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -179,7 +181,26 @@ class CallPanel(
 
     val isOpen get() = panel.visibility == View.VISIBLE
 
+    val inVideoCall get() = isOpen && videoCall
+
     val holdsAudio get() = releasing != null
+
+    private var roomBehind = false
+
+    /** Lets the living room show through a voice call; video calls keep their own picture. */
+    fun setRoomBehind(behind: Boolean) {
+        val show = behind && isOpen && !videoCall
+        if (show == roomBehind) return
+        roomBehind = show
+        panel.setBackgroundColor(if (show) android.graphics.Color.TRANSPARENT else Ui.PANEL)
+        if (show) {
+            avatar.active = false
+            avatar.visibility = View.GONE
+        } else if (isOpen) {
+            avatar.reload()
+            avatar.active = true
+        }
+    }
 
     fun reloadAvatar() = avatar.reload()
 
@@ -191,6 +212,7 @@ class CallPanel(
         onVisibility()
         avatar.state = AvatarView.State.WORKING
         avatar.active = true
+        onSceneState(SceneState.CONNECT)
         title.text = name
         words.text = ""
         captions.text = ""
@@ -262,7 +284,10 @@ class CallPanel(
         voiceCue.state = CueView.State.IDLE
         showVideo(false)
         panel.visibility = View.GONE
+        panel.setBackgroundColor(Ui.PANEL)
+        roomBehind = false
         avatar.active = false
+        onSceneState(SceneState.IDLE)
         onVisibility()
     }
 
@@ -325,11 +350,16 @@ class CallPanel(
         when (event) {
             CallEvent.Connected -> {
                 cue(CueView.State.LISTENING)
+                onSceneState(SceneState.LISTEN)
                 if (videoCall) announceTurn()
             }
-            is CallEvent.Heard -> cue(if (event.final) CueView.State.THINKING else CueView.State.HEARING)
+            is CallEvent.Heard -> {
+                cue(if (event.final) CueView.State.THINKING else CueView.State.HEARING)
+                if (event.final) onSceneState(SceneState.THINK)
+            }
             is CallEvent.Speaking -> {
                 cue(if (event.speaking) CueView.State.SPEAKING else CueView.State.LISTENING)
+                onSceneState(if (event.speaking) SceneState.SPEAK else SceneState.LISTEN)
                 if (!event.speaking) sound(Chime::yourTurn)
             }
             is CallEvent.Ignored -> {
@@ -472,6 +502,7 @@ class CallPanel(
 
     private fun listening() {
         avatar.state = AvatarView.State.IDLE
+        onSceneState(SceneState.LISTEN)
         status.text = tr("Your turn", "À vous")
         show(interrupt = false, inCall = true)
     }

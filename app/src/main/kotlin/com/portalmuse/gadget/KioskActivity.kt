@@ -42,6 +42,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.portalmuse.core.AskResult
 import com.portalmuse.core.LoadedPicture
+import com.portalmuse.core.SceneClock
+import com.portalmuse.core.SceneState
 import com.portalmuse.core.Notice
 import com.portalmuse.core.PhotoResult
 import com.portalmuse.core.Question
@@ -83,7 +85,9 @@ class KioskActivity : Activity(), ScreenPresenter {
     private lateinit var wakeHint: TextView
     private lateinit var shown: ScreenOverlay
     private lateinit var photoFrame: PhotoFrame
+    private lateinit var sceneRoom: SceneRoom
     private lateinit var dimmer: NightDimmer
+    private var sceneState = SceneState.IDLE
     private lateinit var questions: QuestionPanel
     private lateinit var photos: PhotoPanel
     private lateinit var apps: AppPanel
@@ -156,7 +160,10 @@ class KioskActivity : Activity(), ScreenPresenter {
         pairingBanner = banner(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(errorBanner)
-        conversation = ConversationPanel(this, root, onCall = { phone.open() }, onMore = ::showMore) {
+        sceneRoom = SceneRoom(this, root)
+        conversation = ConversationPanel(
+            this, root, onCall = { phone.open() }, onMore = ::showMore, onSceneState = ::sceneChanged,
+        ) {
             updateListening()
             panelsChanged()
         }
@@ -165,6 +172,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             onHangUp = { shown.close() },
             onWakeFailed = { conversation.listenFromWake() },
             onCaptured = { conversation.sendCaptured(it) },
+            onSceneState = ::sceneChanged,
         ) {
             conversation.covered = phone.isOpen
             updateListening()
@@ -279,6 +287,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         photos.cancel()
         notices.clear()
         photoFrame.close()
+        sceneRoom.close()
         shown.close()
         phone.close()
         conversation.close()
@@ -409,17 +418,44 @@ class KioskActivity : Activity(), ScreenPresenter {
         dimmer.dimmed = night && free && !notices.hasUrgent && (lastTouch == 0L || now - lastTouch >= NIGHT_WAKE_MS)
         holdNotices()
         val allowed = !night && free && settings.screenAllowed
-        val frame = if (allowed) FrameStore.load(this) else null
-        val news = if (allowed) ambientNews() else emptyList()
+        val roomReady = SceneStore.ready(this, settings)
+        val talking = roomReady && ((phone.isOpen && !phone.inVideoCall) || conversation.isOpen)
+        val frame = if (allowed && !roomReady) FrameStore.load(this) else null
+        val news = if (allowed && !roomReady) ambientNews() else emptyList()
         val wasOpen = photoFrame.isOpen
+        val roomWasOpen = sceneRoom.isOpen
         val idleMillis = (frame?.idleMinutes ?: NEWS_IDLE_MINUTES) * 60_000L
-        if (frame == null && news.isEmpty()) {
+        if (talking) {
             photoFrame.close()
-        } else if (wasOpen || (resumed && hasWindowFocus() && now - lastUse >= idleMillis)) {
-            photoFrame.open(frame, news)
+            showRoom(sceneState.takeIf { it != SceneState.IDLE } ?: SceneState.LISTEN, clock = false)
+        } else if (roomReady && !night && free && (sceneRoom.isOpen || (resumed && hasWindowFocus() && now - lastUse >= idleMillis))) {
+            photoFrame.close()
+            val idleState = if (MuseSession.live() == null) SceneState.SLEEP else SceneState.IDLE
+            showRoom(idleState, clock = true)
+        } else {
+            sceneRoom.close()
+            if (frame == null && news.isEmpty()) {
+                photoFrame.close()
+            } else if (wasOpen || (resumed && hasWindowFocus() && now - lastUse >= idleMillis)) {
+                photoFrame.open(frame, news)
+            }
         }
+        phone.setRoomBehind(talking)
+        conversation.setRoomBehind(talking)
         // In the dark there is no point decoding the home video.
-        if (wasOpen != photoFrame.isOpen || wasDimmed != dimmer.dimmed) pauseHomeAvatar()
+        if (wasOpen != photoFrame.isOpen || roomWasOpen != sceneRoom.isOpen || wasDimmed != dimmer.dimmed) pauseHomeAvatar()
+    }
+
+    private fun showRoom(state: SceneState, clock: Boolean) {
+        sceneState = state
+        sceneRoom.showClock(clock)
+        if (sceneRoom.isOpen) sceneRoom.update(state) else sceneRoom.open(state)
+    }
+
+    private fun sceneChanged(state: SceneState) {
+        sceneState = state
+        if (sceneRoom.isOpen) sceneRoom.update(state)
+        refreshAmbience()
     }
 
     /** What Muse has to say on the idle screen: the cards, then the first suggestions of the feed. */
@@ -580,7 +616,10 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     private fun alarmsChanged() {
         if (!::notices.isInitialized) return
-        if (AlarmCenter.ringing != null) photoFrame.close()
+        if (AlarmCenter.ringing != null) {
+            photoFrame.close()
+            sceneRoom.close()
+        }
         wakeUp.refresh()
         showChipsOnHome()
     }
@@ -726,6 +765,17 @@ class KioskActivity : Activity(), ScreenPresenter {
         refreshAmbience()
     }
 
+    override fun playSceneAction(name: String): Boolean {
+        if (!SceneStore.ready(this, settings)) return false
+        val file = SceneStore.action(this, name, SceneClock.isNight(Clock.minuteOfDay())) ?: return false
+        photoFrame.close()
+        sceneRoom.playOnce(file) {
+            if (sceneRoom.isOpen) sceneRoom.update(sceneState)
+        }
+        lastUse = SystemClock.elapsedRealtime()
+        return true
+    }
+
     /** Asks for the feed again in the background: the written reply stays in the conversation. */
     private fun refreshFeed(done: () -> Unit): Boolean {
         val chat = MuseSession.chat(settings.chatSession()) ?: return false
@@ -752,12 +802,14 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     override fun showPictures(pictures: List<LoadedPicture>, title: String?, durationMillis: Long) {
         photoFrame.close()
+        sceneRoom.close()
         shown.bottomRoom = conversation.isOpen || phone.isOpen
         shown.showPictures(pictures, title, durationMillis)
     }
 
     override fun showPage(html: String, title: String?, durationMillis: Long) {
         photoFrame.close()
+        sceneRoom.close()
         shown.bottomRoom = conversation.isOpen || phone.isOpen
         shown.showPage(html, title, durationMillis)
     }
@@ -786,7 +838,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** No point decoding the home video behind a panel. */
     private fun pauseHomeAvatar() {
         if (web.url != Settings.WELCOME_URL || !::shown.isInitialized) return
-        val covered = conversation.isOpen || phone.isOpen || shown.isOpen || photoFrame.isOpen || dimmer.dimmed
+        val covered = conversation.isOpen || phone.isOpen || shown.isOpen || photoFrame.isOpen || sceneRoom.isOpen || dimmer.dimmed
         web.evaluateJavascript("window.pauseAvatar($covered)", null)
     }
 
@@ -806,6 +858,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         mic.noteBeep()
         Chime.heard()
         photoFrame.close()
+        sceneRoom.close()
         hub.close()
         apps.close()
         feed.close()
@@ -836,6 +889,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             tiles.isOpen -> tiles.close()
             recipe.isOpen -> recipe.close()
             photoFrame.isOpen -> photoFrame.close()
+            sceneRoom.isOpen && !phone.isOpen && !conversation.isOpen -> sceneRoom.close()
             shown.isOpen -> shown.close()
             phone.isOpen -> phone.close()
             conversation.isOpen -> conversation.close()
@@ -858,13 +912,14 @@ class KioskActivity : Activity(), ScreenPresenter {
             MotionEvent.ACTION_DOWN -> {
                 // The touch that wakes the screen or leaves the frame touches nothing underneath. A question or
                 // an urgent banner already lights the screen.
-                swallowGesture = photoFrame.isOpen || dimmer.dimmed
+                swallowGesture = photoFrame.isOpen || (sceneRoom.isOpen && !phone.isOpen && !conversation.isOpen) || dimmer.dimmed
                 lastTouch = SystemClock.elapsedRealtime()
                 lastUse = lastTouch
                 if (::apps.isInitialized) apps.touched()
                 if (::feed.isInitialized) feed.touched()
                 if (swallowGesture) {
                     photoFrame.close()
+                    if (!phone.isOpen && !conversation.isOpen) sceneRoom.close()
                     dimmer.dimmed = false
                     holdNotices()
                     pauseHomeAvatar()

@@ -29,6 +29,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.SceneQuality
 import com.portalmuse.core.SdkToken
 import java.text.DateFormat
 import java.util.Date
@@ -258,6 +259,27 @@ class MaintenanceMenu(
         tr("Screen", "Écran"),
         buildList {
             add(Entry(tr("Night mode: ${nightSummary()}", "Mode nuit : ${nightSummary()}"), ::nightMenu))
+            add(
+                Entry(
+                    activity.getString(if (settings.animatedRoom) R.string.room_on else R.string.room_off),
+                ) {
+                    settings.animatedRoom = !settings.animatedRoom
+                    onHomeChanged(false)
+                    screenMenu()
+                },
+            )
+            add(
+                Entry(
+                    activity.getString(
+                        if (settings.sceneQuality == SceneQuality.HALF) R.string.room_quality_half
+                        else R.string.room_quality_full,
+                    ),
+                    ::chooseRoomQuality,
+                ),
+            )
+            if (SceneStore.catalog(activity).configured || SceneStore.catalog(activity).clips.isNotEmpty()) {
+                add(Entry(activity.getString(R.string.room_clear), ::clearRoom))
+            }
             add(Entry(tr("Theme: ${settings.theme.label}", "Thème : ${settings.theme.label}")) {
                 choose(tr("Theme", "Thème"), Theme.entries.map { it.label }, settings.theme.ordinal) {
                     settings.theme = Theme.entries[it]
@@ -602,6 +624,7 @@ class MaintenanceMenu(
         secrets.deletePairing()
         AvatarStore.clear(activity)
         FrameStore.clear(activity)
+        SceneStore.clear(activity)
         AppStore.clear(activity)
         FeedStore.clear(activity)
         CardStore.clear(activity)
@@ -699,6 +722,35 @@ class MaintenanceMenu(
     ), tr("Remove", "Retirer")) {
         FrameStore.clear(activity)
         onHomeChanged(false)
+    }
+
+    private fun chooseRoomQuality() {
+        val half = settings.sceneQuality == SceneQuality.HALF
+        dialog()
+            .setTitle(activity.getString(R.string.room_quality_title))
+            .setSingleChoiceItems(
+                arrayOf(
+                    activity.getString(R.string.room_quality_full_choice),
+                    activity.getString(R.string.room_quality_half_choice),
+                ),
+                if (half) 1 else 0,
+            ) { shown, which ->
+                settings.sceneQuality = if (which == 1) SceneQuality.HALF else SceneQuality.FULL
+                shown.dismiss()
+                screenMenu()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
+    }
+
+    private fun clearRoom() = confirm(
+        activity.getString(R.string.room_clear_title),
+        activity.getString(R.string.room_clear_message),
+        activity.getString(R.string.room_clear),
+    ) {
+        SceneStore.clear(activity)
+        onHomeChanged(false)
+        toast(activity.getString(R.string.room_cleared))
     }
 
     private fun enableCamera() = confirm(
