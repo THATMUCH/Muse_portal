@@ -90,6 +90,14 @@ class Settings(context: Context) {
         get() = prefs.getLong("proactive_done", 0)
         set(value) = prefs.edit().putLong("proactive_done", value).apply()
 
+    /**
+     * Muse may speak outside a call and ring with a proactive call. Off until the owner chooses it: a call
+     * opens the microphone after the greeting.
+     */
+    var proactiveCalls: Boolean
+        get() = prefs.getBoolean("proactive_calls", false)
+        set(value) = prefs.edit().putBoolean("proactive_calls", value).apply()
+
     /** "Look at this" photos that are sent are also stored in Muse's files. */
     var keepPhotos: Boolean
         get() = prefs.getBoolean("keep_photos", true)

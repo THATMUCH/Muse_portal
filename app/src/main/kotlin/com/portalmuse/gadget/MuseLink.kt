@@ -35,6 +35,7 @@ import com.portalmuse.core.HomeCommands
 import com.portalmuse.core.CountdownCommands
 import com.portalmuse.core.LightsCommands
 import com.portalmuse.core.LinkSession
+import com.portalmuse.core.ProactiveCommands
 import com.portalmuse.core.MuseChat
 import com.portalmuse.core.MuseConnection
 import com.portalmuse.core.OkHttpFrameSocket
@@ -167,6 +168,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
             val apps = if (settings.screenAllowed) listOf(AppCommands(screen), FeedCommands(screen)) else emptyList()
             val home = listOf(
                 HomeCommands(screen), AlarmCommands(screen), RadioCommands(screen), RoutineCommands(screen),
+                ProactiveCommands(screen),
             )
             val lights = if (settings.lightsForMuse && HueCenter.paired(context)) {
                 listOf(LightsCommands(HueCenter.host(context)))

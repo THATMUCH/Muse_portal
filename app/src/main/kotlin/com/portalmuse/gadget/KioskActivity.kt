@@ -43,7 +43,10 @@ import android.widget.Toast
 import com.portalmuse.core.AskResult
 import com.portalmuse.core.LoadedPicture
 import com.portalmuse.core.Notice
+import com.portalmuse.core.CallReply
+import com.portalmuse.core.CallReplyParser
 import com.portalmuse.core.PhotoResult
+import com.portalmuse.core.ProactiveAnswer
 import com.portalmuse.core.Question
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,6 +100,8 @@ class KioskActivity : Activity(), ScreenPresenter {
     private var calling = false
     private lateinit var page: WebPanel
     private lateinit var notices: Notices
+    private lateinit var incoming: IncomingCallPanel
+    private lateinit var speakingHint: TextView
     private var keyboardShown = false
     /** Last touch: at night, the screen stays lit for a moment afterwards. */
     private var lastTouch = 0L
@@ -106,7 +111,12 @@ class KioskActivity : Activity(), ScreenPresenter {
     private val ticker = object : Runnable {
         override fun run() {
             refreshAmbience()
-            if (::phone.isInitialized && !phone.isOpen && !conversation.isOpen) Proactive.check(this@KioskActivity)
+            if (::phone.isInitialized && !phone.isOpen && !conversation.isOpen &&
+                !(::incoming.isInitialized && incoming.isOpen) &&
+                !(::speakingHint.isInitialized && speakingHint.visibility == View.VISIBLE)
+            ) {
+                Proactive.check(this@KioskActivity)
+            }
             if (SystemClock.elapsedRealtime() - homeLightsAt >= HOME_LIGHTS_MS) showLightsOnHome()
             // A new day changes the count.
             if (countedOn != LocalDate.now()) showCountdownsOnHome()
@@ -190,6 +200,10 @@ class KioskActivity : Activity(), ScreenPresenter {
         questions = QuestionPanel(this, root) {
             panelsChanged()
         }
+        incoming = IncomingCallPanel(this, root, onAnswer = ::answerIncoming, onDismiss = ::dismissIncoming) {
+            updateListening()
+            panelsChanged()
+        }
         alarm = TimerPanel(this, root) { panelsChanged() }
         lights = LightsPanel(this, root) { panelsChanged() }
         recipe = RecipePanel(this, root) { panelsChanged() }
@@ -209,6 +223,16 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
         // Under the panels, which cover the screen when open.
         root.addView(wakeHint, root.indexOfChild(errorBanner) + 1)
+        speakingHint = TextView(this).apply {
+            text = getString(R.string.proactive_speaking)
+            textSize = 16f
+            setTextColor(Ui.FAINT)
+            visibility = View.GONE
+            val margin = Ui.dp(this@KioskActivity, 24)
+            layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                .apply { setMargins(margin, margin, margin, margin + Ui.dp(this@KioskActivity, 10)) }
+        }
+        root.addView(speakingHint)
         setContentView(root)
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val visible = Rect()
@@ -277,6 +301,10 @@ class KioskActivity : Activity(), ScreenPresenter {
         lights.close()
         questions.cancel()
         photos.cancel()
+        incoming.close()
+        ScreenBridge.stopPlayback()
+        ScreenBridge.finishIncoming(ProactiveAnswer.NO_ANSWER)
+        speakingHint.visibility = View.GONE
         notices.clear()
         photoFrame.close()
         shown.close()
@@ -346,6 +374,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         if (!::wakeHint.isInitialized || !::phone.isInitialized) return
         val wanted = resumed && hasWindowFocus() && settings.wakeWord && !conversation.isOpen && !phone.isOpen &&
             !phone.holdsAudio && !(::photos.isInitialized && photos.isOpen) &&
+            !(::incoming.isInitialized && incoming.isOpen) &&
+            !(::speakingHint.isInitialized && speakingHint.visibility == View.VISIBLE) &&
             !PairingStatus.open && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             SecretStore(this).pairing != null
         if (wanted && listener == null) {
@@ -388,7 +418,11 @@ class KioskActivity : Activity(), ScreenPresenter {
         shown.bottomRoom = conversation.isOpen || phone.isOpen
         apps.bottomRoom = conversation.isOpen || phone.isOpen
         page.bottomRoom = conversation.isOpen || phone.isOpen
-        RadioCenter.hold(phone.isOpen || conversation.isOpen || AlarmCenter.ringing != null)
+        RadioCenter.hold(
+            phone.isOpen || conversation.isOpen || AlarmCenter.ringing != null ||
+                (::incoming.isInitialized && incoming.isOpen) ||
+                (::speakingHint.isInitialized && speakingHint.visibility == View.VISIBLE),
+        )
         lastUse = SystemClock.elapsedRealtime()
         refreshAmbience()
         pauseHomeAvatar()
@@ -397,7 +431,9 @@ class KioskActivity : Activity(), ScreenPresenter {
     /** A panel asks for attention: no photo frame and no dimming. */
     private fun busy() =
         phone.isOpen || conversation.isOpen || shown.isOpen || questions.isOpen || photos.isOpen || apps.isOpen ||
-            feed.isOpen || hub.isOpen || alarm.isOpen || wakeUp.isOpen || page.isOpen || lights.isOpen || tiles.isOpen || recipe.isOpen || PairingStatus.open
+            feed.isOpen || hub.isOpen || alarm.isOpen || wakeUp.isOpen || page.isOpen || lights.isOpen || tiles.isOpen || recipe.isOpen || PairingStatus.open ||
+            (::incoming.isInitialized && incoming.isOpen) ||
+            (::speakingHint.isInitialized && speakingHint.visibility == View.VISIBLE)
 
     /** Applies night mode and opens or closes the photo frame, depending on the time and inactivity. */
     private fun refreshAmbience() {
@@ -714,6 +750,67 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
     }
 
+    override fun announceSpeaking(speaking: Boolean) {
+        speakingHint.visibility = if (speaking) View.VISIBLE else View.GONE
+        ScreenBridge.proactiveBusy = speaking || incoming.isOpen || phone.isOpen
+        updateListening()
+        panelsChanged()
+    }
+
+    override fun ringIncoming(topic: String): Boolean {
+        if (phone.isOpen || conversation.isOpen || incoming.isOpen) return false
+        photoFrame.close()
+        incoming.show(topic)
+        ScreenBridge.proactiveBusy = true
+        return true
+    }
+
+    override fun incomingListening() {
+        incoming.listening()
+    }
+
+    override fun hideIncoming() {
+        incoming.close()
+        ScreenBridge.proactiveBusy = phone.isOpen
+    }
+
+    override fun startAnsweredCall() {
+        phone.screeningAnswer = { said ->
+            if (CallReplyParser.parse(said) == CallReply.YES) {
+                hideIncoming()
+            } else {
+                phone.close()
+                ScreenBridge.finishIncoming(
+                    if (CallReplyParser.parse(said) == CallReply.NO) ProactiveAnswer.DECLINED
+                    else ProactiveAnswer.NO_ANSWER,
+                )
+            }
+        }
+        if (!phone.isOpen) phone.open(video = false)
+    }
+
+    override fun stopAnsweredCall() {
+        phone.screeningAnswer = null
+        if (phone.isOpen) phone.close()
+    }
+
+    private fun answerIncoming() {
+        ScreenBridge.stopPlayback()
+        hideIncoming()
+        phone.screeningAnswer = null
+        if (!phone.isOpen) phone.open()
+        ScreenBridge.finishIncoming(ProactiveAnswer.ACCEPTED)
+    }
+
+    private fun dismissIncoming() {
+        ScreenBridge.stopPlayback()
+        phone.screeningAnswer = null
+        if (phone.isOpen) phone.close()
+        incoming.close()
+        ScreenBridge.proactiveBusy = false
+        ScreenBridge.finishIncoming(ProactiveAnswer.DECLINED)
+    }
+
     override fun homeChanged(dimNow: Boolean) {
         if (dimNow) lastTouch = 0L
         conversation.refresh()
@@ -837,6 +934,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             recipe.isOpen -> recipe.close()
             photoFrame.isOpen -> photoFrame.close()
             shown.isOpen -> shown.close()
+            incoming.isOpen -> dismissIncoming()
             phone.isOpen -> phone.close()
             conversation.isOpen -> conversation.close()
             web.canGoBack() -> web.goBack()

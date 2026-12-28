@@ -56,6 +56,8 @@ class CallPanel(
     private var speaking = false
     private var wakeCall = false
     private var videoCall = false
+    /** First complete words of a proactive call: a yes keeps the conversation, anything else ends it. */
+    var screeningAnswer: ((String) -> Unit)? = null
     /** The conversation on screen, one entry per turn: never saved or logged. */
     private class Line(val fromUser: Boolean, var text: String, var ignored: Boolean = false)
     private val lines = LinkedHashMap<String, Line>()
@@ -258,6 +260,7 @@ class CallPanel(
         main.removeCallbacks(autoClose)
         main.removeCallbacks(tick)
         main.removeCallbacks(backToListening)
+        screeningAnswer = null
         videoCue.state = CueView.State.IDLE
         voiceCue.state = CueView.State.IDLE
         showVideo(false)
@@ -450,6 +453,10 @@ class CallPanel(
                 // The sentence is complete: Muse is preparing its answer.
                 if (event.final) avatar.state = AvatarView.State.WORKING
                 userSays(event)
+                if (event.final) screeningAnswer?.let { reply ->
+                    screeningAnswer = null
+                    reply(event.text)
+                }
             }
             // Already carried out; the call is ending.
             is CallEvent.Local -> Unit

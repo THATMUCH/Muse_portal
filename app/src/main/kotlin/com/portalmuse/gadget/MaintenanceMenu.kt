@@ -188,6 +188,15 @@ class MaintenanceMenu(
                 },
             )
             add(
+                Entry(activity.getString(
+                    R.string.maintenance_proactive_calls,
+                    yes(settings.proactiveCalls),
+                )) {
+                    settings.proactiveCalls = !settings.proactiveCalls
+                    voiceMenu()
+                },
+            )
+            add(
                 Entry(tr(
                     "Separate conversation for written messages: ${yes(settings.separateChat)}",
                     "Conversation à part pour les messages écrits : ${yes(settings.separateChat)}",
