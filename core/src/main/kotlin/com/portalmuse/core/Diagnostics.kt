@@ -1,5 +1,7 @@
 package com.portalmuse.core
 
+import org.json.JSONException
+import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,6 +70,10 @@ object DiagFormat {
     private val EVENT = Regex("[A-Za-z0-9._]{1,80}")
     private val TRANSPORTS = setOf("none", "wifi", "cellular", "ethernet", "vpn", "other")
     private val RECORDER_RESULTS = setOf("Audio", "Muted", "NothingHeard", "Failed")
+    private val REFUSAL_FIELDS = listOf("code", "error_code", "type", "reason", "error", "message", "detail")
+    private val UUID_TEXT = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    private const val MAX_REFUSAL_VALUE = 80
+    private const val ECHO_CHARS = 16
 
     fun format(entry: DiagEntry, zone: ZoneId = ZoneId.systemDefault()): String {
         val time = CLOCK.format(Instant.ofEpochMilli(entry.atMillis).atZone(zone))
@@ -127,6 +133,33 @@ object DiagFormat {
     fun chatRequest(bytes: Int) = "chat: request sent ($bytes bytes)"
 
     fun chatFailure(failure: ChatFailure, status: Int?) = "chat: $failure" + (status?.let { " HTTP $it" } ?: "")
+
+    /**
+     * Why Muse refused a message: the short error fields of its answer, never the rest of it. Identifiers are
+     * removed, and a value that repeats part of the [sent] message is left out.
+     */
+    fun chatRefusal(response: String, sent: String): String {
+        val found = mutableListOf<String>()
+        fun keep(name: String, value: String) {
+            val clean = UUID_TEXT.replace(value, "[id]").trim()
+            if (clean.isEmpty() || (0..clean.length - ECHO_CHARS).any { clean.substring(it, it + ECHO_CHARS) in sent }) return
+            found += "$name=${clean.take(MAX_REFUSAL_VALUE)}"
+        }
+        fun read(from: JSONObject, prefix: String) = REFUSAL_FIELDS.forEach { field ->
+            val value = from.opt(field)
+            if (value is String || value is Number) keep(prefix + field, value.toString())
+        }
+        try {
+            val whole = JSONObject(response)
+            read(whole, "")
+            whole.optJSONObject("error")?.let { read(it, "error.") }
+        } catch (e: JSONException) {
+            // A short line of plain text can be the whole explanation.
+            if (response.length <= MAX_REFUSAL_VALUE) keep("body", response)
+        }
+        val reason = if (found.isEmpty()) "nothing readable in ${response.toByteArray().size} bytes" else found.joinToString()
+        return "chat: refusal reason: $reason"
+    }
 
     fun chatReply(partial: Boolean) = if (partial) "chat: partial reply" else "chat: reply received"
 

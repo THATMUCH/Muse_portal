@@ -97,6 +97,19 @@ class MuseChat(
         spoken: Boolean = false,
     ): ChatResult = ask(JSONObject().put("message", message), spoken, onProgress, cancelled)
 
+    /**
+     * [sendText] to a conversation of the app's own. Refused there with 409 (conflict), the message goes once
+     * more, to the conversation [renewed] opens.
+     */
+    fun sendTextOrRenew(message: String, renewed: () -> MuseChat?): ChatResult {
+        val result = sendText(message)
+        val conflict = result is ChatResult.Failed && result.failure == ChatFailure.REFUSED && result.status == 409
+        if (sideChat == null || !conflict) return result
+        val next = renewed() ?: return result
+        log("chat: trying a new separate conversation")
+        return next.sendText(message)
+    }
+
     fun sendVoice(
         wav: ByteArray, onProgress: (ChatProgress) -> Unit = {}, cancelled: () -> Boolean = { false },
         spoken: Boolean = false,
@@ -274,6 +287,11 @@ class MuseChat(
                 return ChatResult.Failed(ChatFailure.NOT_SENT)
             }
             subscription = first.first
+            if (sideChat != null) {
+                // Whether Muse still knows the conversation: the status alone would read as an error.
+                if (first.second == 404) log("chat: separate conversation not created yet")
+                else if (first.second in 200..299) log("chat: separate conversation found")
+            }
             if (first.second == 404 && sideChat != null) {
                 fresh = true
                 first.first.close()
@@ -293,7 +311,10 @@ class MuseChat(
                 return ChatResult.Failed(ChatFailure.UNCERTAIN)
             }
             log(if (status in 200..299) "request HTTP $status" else DiagFormat.chatFailure(ChatFailure.REFUSED, status))
-            if (status !in 200..299) return ChatResult.Failed(ChatFailure.REFUSED, status)
+            if (status !in 200..299) {
+                log(DiagFormat.chatRefusal(response, body.optString("message")))
+                return ChatResult.Failed(ChatFailure.REFUSED, status)
+            }
             val turn = MuseTurn(clock)
             if (!turn.acknowledge(response)) return ChatResult.Failed(ChatFailure.NO_REPLY)
             val open = subscription ?: try {
