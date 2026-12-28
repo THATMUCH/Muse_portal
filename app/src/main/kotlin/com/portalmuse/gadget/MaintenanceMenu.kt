@@ -96,18 +96,18 @@ class MaintenanceMenu(
 
     /** Nine sections; each setting shows its state, and a touch changes it. */
     fun show() = list(
-        "Maintenance",
+        activity.getString(R.string.maintenance_title),
         listOf(
-            Entry(tr("Voice and calls", "Voix et appels"), ::voiceMenu),
-            Entry(tr("What Muse may do", "Ce que Muse peut faire"), ::rightsMenu),
-            Entry(tr("Screen", "Écran"), ::screenMenu),
-            Entry(tr("Philips Hue lights", "Lumières Philips Hue"), ::lightsMenu),
-            Entry("Routines", ::routinesMenu),
-            Entry(tr("Muse connection", "Connexion à Muse"), ::connectionMenu),
-            Entry(tr("Diagnostics", "Diagnostic"), onDiagnostics),
-            Entry(tr("Update the app", "Mettre à jour l'application"), ::checkUpdate),
-            Entry(tr("Information", "Informations"), ::showInfo),
-            Entry(tr("Leave the kiosk", "Quitter le kiosque")) { activity.finishAndRemoveTask() },
+            Entry(activity.getString(R.string.maintenance_voice_calls), ::voiceMenu),
+            Entry(activity.getString(R.string.maintenance_permissions), ::rightsMenu),
+            Entry(activity.getString(R.string.maintenance_screen), ::screenMenu),
+            Entry(activity.getString(R.string.maintenance_hue_lights), ::lightsMenu),
+            Entry(activity.getString(R.string.maintenance_routines), ::routinesMenu),
+            Entry(activity.getString(R.string.maintenance_connection), ::connectionMenu),
+            Entry(activity.getString(R.string.diagnostics_title), onDiagnostics),
+            Entry(activity.getString(R.string.maintenance_update), ::checkUpdate),
+            Entry(activity.getString(R.string.maintenance_information), ::showInfo),
+            Entry(activity.getString(R.string.maintenance_exit)) { activity.finishAndRemoveTask() },
         ),
         back = false,
     )
@@ -116,7 +116,7 @@ class MaintenanceMenu(
         val shown = dialog()
             .setTitle(title)
             .setItems(entries.map { it.label }.toTypedArray()) { _, which -> entries[which].run() }
-            .setNegativeButton(tr("Close", "Fermer"), null)
+            .setNegativeButton(R.string.common_close, null)
         if (back) shown.setNeutralButton(tr("Back", "Retour")) { _, _ -> show() }
         shown.show()
     }

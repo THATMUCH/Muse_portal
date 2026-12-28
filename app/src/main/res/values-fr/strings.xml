@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+
+    <!-- Common -->
+    <string name="common_close">Fermer</string>
+
+    <!-- Diagnostics -->
     <string name="diagnostics_title">Diagnostic</string>
     <string name="diagnostics_copy">Copier</string>
-    <string name="diagnostics_close">Fermer</string>
     <string name="diagnostics_copied">Diagnostic copié.</string>
     <string name="diagnostics_empty">Rien pour l\'instant. Parlez au Portal, les lignes s\'affichent ici.</string>
+
+    <!-- Maintenance -->
+    <string name="maintenance_title">Maintenance</string>
+    <string name="maintenance_voice_calls">Voix et appels</string>
+    <string name="maintenance_permissions">Ce que Muse peut faire</string>
+    <string name="maintenance_screen">Écran</string>
+    <string name="maintenance_hue_lights">Lumières Philips Hue</string>
+    <string name="maintenance_routines">Routines</string>
+    <string name="maintenance_connection">Connexion à Muse</string>
+    <string name="maintenance_update">Mettre à jour l\'application</string>
+    <string name="maintenance_information">Informations</string>
+    <string name="maintenance_exit">Quitter le kiosque</string>
+
 </resources>
