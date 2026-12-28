@@ -92,7 +92,8 @@ class MaintenanceMenu(
 
     private class Entry(val label: String, val run: () -> Unit)
 
-    private fun yes(value: Boolean) = if (value) tr("yes", "oui") else tr("no", "non")
+    private fun yes(value: Boolean) =
+        activity.getString(if (value) R.string.common_yes else R.string.common_no)
 
     /** Nine sections; each setting shows its state, and a touch changes it. */
     fun show() = list(
@@ -117,7 +118,7 @@ class MaintenanceMenu(
             .setTitle(title)
             .setItems(entries.map { it.label }.toTypedArray()) { _, which -> entries[which].run() }
             .setNegativeButton(R.string.common_close, null)
-        if (back) shown.setNeutralButton(tr("Back", "Retour")) { _, _ -> show() }
+        if (back) shown.setNeutralButton(R.string.common_back) { _, _ -> show() }
         shown.show()
     }
 
@@ -255,29 +256,26 @@ class MaintenanceMenu(
     )
 
     private fun screenMenu(): Unit = list(
-        tr("Screen", "Écran"),
+        activity.getString(R.string.maintenance_screen),
         buildList {
-            add(Entry(tr("Night mode: ${nightSummary()}", "Mode nuit : ${nightSummary()}"), ::nightMenu))
-            add(Entry(tr("Theme: ${settings.theme.label}", "Thème : ${settings.theme.label}")) {
-                choose(tr("Theme", "Thème"), Theme.entries.map { it.label }, settings.theme.ordinal) {
+            add(Entry(activity.getString(R.string.screen_night_mode, nightSummary()), ::nightMenu))
+            add(Entry(activity.getString(R.string.screen_theme, themeLabel(settings.theme))) {
+                choose(activity.getString(R.string.screen_theme_title), Theme.entries.map { themeLabel(it) }, settings.theme.ordinal) {
                     settings.theme = Theme.entries[it]
                 }
             })
-            add(Entry(tr("Text size: ${settings.textSize.label}", "Taille du texte : ${settings.textSize.label}")) {
-                choose(tr("Text size", "Taille du texte"), TextSize.entries.map { it.label }, settings.textSize.ordinal) {
+            add(Entry(activity.getString(R.string.screen_text_size, textSizeLabel(settings.textSize))) {
+                choose(activity.getString(R.string.screen_text_size_title), TextSize.entries.map { textSizeLabel(it) }, settings.textSize.ordinal) {
                     settings.textSize = TextSize.entries[it]
                 }
             })
-            add(Entry(tr("Home page widgets", "Widgets de l'accueil"), ::chooseWidgets))
-            add(Entry(tr("Dates to count down to", "Comptes à rebours et anniversaires"), ::countdownMenu))
+            add(Entry(activity.getString(R.string.screen_widgets), ::chooseWidgets))
+            add(Entry(activity.getString(R.string.screen_countdowns), ::countdownMenu))
             if (HueCenter.paired(activity)) {
-                add(Entry(tr("Light buttons on the home page", "Boutons de lumières sur l'accueil"), ::chooseHomeRooms))
+                add(Entry(activity.getString(R.string.screen_light_buttons), ::chooseHomeRooms))
             }
             add(
-                Entry(tr(
-                    "Latest messages under “More”: ${yes(settings.historyShown)}",
-                    "Derniers messages sous « Plus » : ${yes(settings.historyShown)}",
-                )) {
+                Entry(activity.getString(R.string.screen_latest_messages, yes(settings.historyShown))) {
                     settings.historyShown = !settings.historyShown
                     onHomeChanged(false)
                     screenMenu()
@@ -285,45 +283,71 @@ class MaintenanceMenu(
             )
             if (settings.screenAllowed) {
                 add(
-                    Entry(tr(
-                        "Automatic updates from Muse: ${yes(settings.proactive)}",
-                        "Mises à jour automatiques de Muse : ${yes(settings.proactive)}",
-                    )) {
+                    Entry(activity.getString(R.string.screen_automatic_updates, yes(settings.proactive))) {
                         settings.proactive = !settings.proactive
                         screenMenu()
                     },
                 )
-                add(Entry(tr("Update the screen now", "Mettre l'écran à jour maintenant")) {
+                add(Entry(activity.getString(R.string.screen_update_now)) {
                     val sent = Proactive.check(activity, now = true)
                     toast(
-                        if (sent) tr("Asked. The cards arrive in a few minutes.", "Demandé. Les cartes arrivent dans quelques minutes.")
-                        else tr("Muse is unreachable or already working on it.", "Muse est injoignable ou s'en occupe déjà."),
+                        if (sent) activity.getString(R.string.screen_update_requested)
+                        else activity.getString(R.string.screen_update_unavailable),
                     )
                 })
             }
-            if (FrameStore.load(activity) != null) add(Entry(tr(
-                "Remove the frame photos",
-                "Retirer les photos du cadre",
-            ), ::removeFrame))
-            add(Entry(tr("Dashboard address", "Adresse du tableau de bord"), ::editUrl))
-            add(Entry(tr("Reload the page", "Recharger la page"), reload))
+            if (FrameStore.load(activity) != null) add(Entry(activity.getString(R.string.screen_remove_photos), ::removeFrame))
+            add(Entry(activity.getString(R.string.screen_dashboard_address), ::editUrl))
+            add(Entry(activity.getString(R.string.screen_reload), reload))
             if (!SystemSettings.canDrawOverlays(activity)) {
-                add(Entry(tr("Allow the screen at startup", "Autoriser l'écran au démarrage"), ::allowBootScreen))
+                add(Entry(activity.getString(R.string.screen_allow_startup), ::allowBootScreen))
             }
         },
+    )
+
+    private fun themeLabel(theme: Theme): String = activity.getString(
+        when (theme) {
+            Theme.BLACK -> R.string.theme_black
+            Theme.MIDNIGHT -> R.string.theme_midnight
+            Theme.WARM -> R.string.theme_warm
+            Theme.FOREST -> R.string.theme_forest
+            Theme.CONTRAST -> R.string.theme_contrast
+        }
+    )
+
+    private fun textSizeLabel(size: TextSize): String = activity.getString(
+        when (size) {
+            TextSize.NORMAL -> R.string.text_size_normal
+            TextSize.LARGE -> R.string.text_size_large
+            TextSize.LARGER -> R.string.text_size_larger
+        }
     )
 
     private fun chooseWidgets() {
         val widgets = Widget.entries
         val hidden = settings.hiddenWidgets
         checklist(
-            tr("Home page widgets", "Widgets de l'accueil"), widgets.map { it.label },
+            activity.getString(R.string.widgets_title),
+            widgets.map { widgetLabel(it) },
             BooleanArray(widgets.size) { widgets[it].id !in hidden },
         ) { ticked ->
             settings.hiddenWidgets = widgets.filterIndexed { index, _ -> !ticked[index] }.map { it.id }.toSet()
             onHomeChanged(false)
         }
     }
+
+    private fun widgetLabel(widget: Widget): String = activity.getString(
+        when (widget) {
+            Widget.WEATHER -> R.string.widget_weather
+            Widget.FORECAST -> R.string.widget_forecast
+            Widget.CARDS -> R.string.widget_cards
+            Widget.SHORTCUTS -> R.string.widget_shortcuts
+            Widget.GREETING -> R.string.widget_greeting
+            Widget.AMBIANCE -> R.string.widget_ambiance
+            Widget.AVATAR -> R.string.widget_avatar
+            Widget.COUNTDOWNS -> R.string.widget_countdowns
+        }
+    )
 
     /** One choice among a few; the screen is then built again to take it. */
     private fun choose(title: String, names: List<String>, current: Int, set: (Int) -> Unit) {
@@ -640,14 +664,19 @@ class MaintenanceMenu(
 
     private fun nightSummary(): String {
         val night = settings.night
-        val hours = tr(
-            "${NightSettings.formatTime(night.startMinute)} to ${NightSettings.formatTime(night.endMinute)}",
-            "${NightSettings.formatTime(night.startMinute)} à ${NightSettings.formatTime(night.endMinute)}",
+        val hours = activity.getString(
+            R.string.screen_night_hours,
+            NightSettings.formatTime(night.startMinute),
+            NightSettings.formatTime(night.endMinute)
         )
-        return (if (isNight()) tr("on, ", "actif, ") else "") + if (night.scheduled) hours else tr(
-            "no schedule",
-            "sans horaires",
-        )
+        val schedule = if (night.scheduled) hours
+        else activity.getString(R.string.screen_night_no_schedule)
+
+        return if (isNight()) {
+            activity.getString(R.string.screen_night_active, schedule)
+        } else {
+            schedule
+        }
     }
 
     private fun nightMenu() {
