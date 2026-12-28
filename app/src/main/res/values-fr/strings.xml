@@ -22,4 +22,27 @@
     <string name="maintenance_information">Informations</string>
     <string name="maintenance_exit">Quitter le kiosque</string>
 
+    <!-- Quick actions -->
+    <string name="quick_actions_on">Actions rapides : activées</string>
+    <string name="quick_actions_off">Actions rapides : désactivées</string>
+    <string name="quick_phrases">Phrases des actions rapides</string>
+    <string name="quick_phrases_none">Aucune phrase enregistrée par Muse pour l\'instant.</string>
+    <string name="quick_builtin_volume">Volume : plus fort, moins fort, un peu</string>
+    <string name="quick_builtin_brightness">Écran : plus lumineux, plus sombre, un peu</string>
+    <string name="quick_builtin_screen">Éteindre l\'écran, veille, mode nuit</string>
+    <string name="quick_builtin_widgets">Afficher ou masquer un widget ou un panneau par son nom</string>
+    <string name="quick_remove_title">Supprimer « %1$s » ?</string>
+    <string name="quick_remove_detail">Cette phrase ne sera plus exécutée sur l\'appareil.</string>
+    <string name="quick_remove">Supprimer</string>
+    <string name="quick_removed">« %1$s » a été supprimée.</string>
+    <string name="quick_volume_up">Volume plus fort</string>
+    <string name="quick_volume_down">Volume moins fort</string>
+    <string name="quick_brightness_up">Écran plus lumineux</string>
+    <string name="quick_brightness_down">Écran plus sombre</string>
+    <string name="quick_screen_off">Écran éteint</string>
+    <string name="quick_screen_on">Écran allumé</string>
+    <string name="quick_night">Mode nuit</string>
+    <string name="quick_shown">Affichage de %1$s</string>
+    <string name="quick_hidden">%1$s masqué</string>
+
 </resources>

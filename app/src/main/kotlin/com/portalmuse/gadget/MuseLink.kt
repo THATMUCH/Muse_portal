@@ -32,6 +32,9 @@ import com.portalmuse.core.DeviceDescription
 import com.portalmuse.core.DisplayCommands
 import com.portalmuse.core.FeedCommands
 import com.portalmuse.core.HomeCommands
+import com.portalmuse.core.QuickCommands
+import com.portalmuse.core.QuickHost
+import com.portalmuse.core.QuickPhrase
 import com.portalmuse.core.CountdownCommands
 import com.portalmuse.core.LightsCommands
 import com.portalmuse.core.LinkSession
@@ -165,8 +168,16 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
             }
             val camera = if (settings.cameraAllowed && settings.screenAllowed) listOf(CameraCommands(screen)) else emptyList()
             val apps = if (settings.screenAllowed) listOf(AppCommands(screen), FeedCommands(screen)) else emptyList()
+            QuickStore.load(context)
+            val quickHost = object : QuickHost {
+                override fun enabled() = QuickStore.enabled()
+                override fun phrases() = QuickStore.phrases()
+                override fun put(phrase: QuickPhrase) = QuickStore.putAndSave(context, phrase)
+                override fun remove(phrase: String) = QuickStore.removeAndSave(context, phrase)
+            }
             val home = listOf(
                 HomeCommands(screen), AlarmCommands(screen), RadioCommands(screen), RoutineCommands(screen),
+                QuickCommands(quickHost),
             )
             val lights = if (settings.lightsForMuse && HueCenter.paired(context)) {
                 listOf(LightsCommands(HueCenter.host(context)))
