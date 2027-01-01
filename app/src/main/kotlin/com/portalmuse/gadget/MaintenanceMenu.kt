@@ -29,6 +29,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.portalmuse.core.NightSettings
+import com.portalmuse.core.QuietHours
 import com.portalmuse.core.SdkToken
 import java.text.DateFormat
 import java.util.Date
@@ -142,6 +143,7 @@ class MaintenanceMenu(
                     "Sensibilité : ${SENSITIVITIES[settings.wakeSensitivity].first}",
                 ), ::chooseSensitivity))
             }
+            add(Entry(tr("Quiet hours: ${quietSummary()}", "Heures calmes : ${quietSummary()}"), ::quietMenu))
             add(
                 Entry(tr(
                     "Calls: ${if (settings.videoCalls) "with Muse's video" else "voice only"}",
@@ -673,6 +675,70 @@ class MaintenanceMenu(
         dialog().setTitle(tr("Night mode", "Mode nuit"))
             .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
             .setNegativeButton(tr("Close", "Fermer"), null)
+            .show()
+    }
+
+    private fun quietSummary(): String {
+        val quiet = settings.quiet
+        val hours = tr(
+            "${NightSettings.formatTime(quiet.startMinute)} to ${NightSettings.formatTime(quiet.endMinute)}",
+            "${NightSettings.formatTime(quiet.startMinute)} à ${NightSettings.formatTime(quiet.endMinute)}",
+        )
+        val on = quiet.active(Clock.minuteOfDay(), System.currentTimeMillis())
+        return (if (on) tr("on, ", "actives, ") else "") + if (quiet.scheduled) hours else tr(
+            "no schedule",
+            "sans horaires",
+        )
+    }
+
+    private fun quietMenu() {
+        val active = settings.quiet.active(Clock.minuteOfDay(), System.currentTimeMillis())
+        val scheduled = settings.quiet.scheduled
+        val entries = buildList {
+            add(tr("Change the hours", "Changer les horaires") to ::editQuietHours)
+            add((if (scheduled) tr("Turn the schedule off", "Désactiver les horaires") else tr(
+                "Turn the schedule on",
+                "Activer les horaires",
+            )) to {
+                settings.changeQuiet { it.copy(scheduled = !scheduled, forced = null) }
+                onHomeChanged(false)
+            })
+            if (settings.wakeWord && !active) {
+                add(tr("Don't listen for…", "Ne pas écouter pendant…") to ::pauseListening)
+            }
+            if (active) add(tr("Listen again", "Réécouter") to {
+                settings.changeQuiet { it.resume(Clock.minuteOfDay(), System.currentTimeMillis()) }
+                onHomeChanged(false)
+            })
+        }
+        dialog().setTitle(tr("Quiet hours", "Heures calmes"))
+            .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
+            .setNegativeButton(tr("Close", "Fermer"), null)
+            .show()
+    }
+
+    private fun editQuietHours() = pickTime(tr(
+        "Start of quiet hours",
+        "Début des heures calmes",
+    ), settings.quiet.startMinute) { start ->
+        pickTime(tr("End of quiet hours", "Fin des heures calmes"), settings.quiet.endMinute) { end ->
+            settings.changeQuiet { it.copy(scheduled = true, startMinute = start, endMinute = end, forced = null) }
+            onHomeChanged(false)
+        }
+    }
+
+    private fun pauseListening() {
+        val choices = listOf(
+            tr("30 minutes", "30 minutes") to QuietHours.THIRTY_MINUTES,
+            tr("1 hour", "1 heure") to QuietHours.ONE_HOUR,
+            tr("2 hours", "2 heures") to QuietHours.TWO_HOURS,
+        )
+        dialog().setTitle(tr("Don't listen for…", "Ne pas écouter pendant…"))
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                settings.changeQuiet { it.pause(choices[which].second, System.currentTimeMillis()) }
+                onHomeChanged(false)
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
             .show()
     }
 

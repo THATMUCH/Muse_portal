@@ -79,7 +79,9 @@ The guide result's `capabilities.board` gives the screen size.
 Beyond the commands it lists, you cannot control anything through this device,
 and the owner can turn most off. The microphone sends audio only after someone
 taps the microphone or call button, or says the wake word where it is enabled;
-you cannot start it. The camera gives only photos the owner sends. No shell or
+you cannot start it. `listening.quiet_hours` turns off the wake word, incidental
+beeps and automatic screen updates, now or on a daily schedule. Alarms still
+ring. The camera gives only photos the owner sends. No shell or
 file access is exposed.
 
 ## Recovery

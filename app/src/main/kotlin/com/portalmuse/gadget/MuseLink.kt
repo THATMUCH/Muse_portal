@@ -3,6 +3,7 @@ package com.portalmuse.gadget
 import com.portalmuse.core.RecipeCommands
 import com.portalmuse.core.RoutineCommands
 import com.portalmuse.core.TileCommands
+import com.portalmuse.core.QuietCommands
 import com.portalmuse.core.RadioCommands
 import com.portalmuse.core.HandoffCommands
 import com.portalmuse.core.CardCommands
@@ -167,6 +168,7 @@ class MuseLink(context: Context, private val onStatus: (String) -> Unit, private
             val apps = if (settings.screenAllowed) listOf(AppCommands(screen), FeedCommands(screen)) else emptyList()
             val home = listOf(
                 HomeCommands(screen), AlarmCommands(screen), RadioCommands(screen), RoutineCommands(screen),
+                QuietCommands(screen) { Clock.minuteOfDay() to System.currentTimeMillis() },
             )
             val lights = if (settings.lightsForMuse && HueCenter.paired(context)) {
                 listOf(LightsCommands(HueCenter.host(context)))

@@ -59,7 +59,11 @@
   /* The bottom of the video fades into black, so the character is not cut off sharply. */
   #avatar { width: 100%; aspect-ratio: 1; object-fit: cover;
             -webkit-mask-image: linear-gradient(#000 82%, transparent); }
-  #listening { font-size: 17px; color: #636366; }
+  #listening { font-size: 17px; color: #636366; text-align: center; }
+  #listening.quiet { color: #f5c451; font-size: 20px; font-weight: 600; }
+  #quiet { background: var(--surface); border-radius: 32px; min-height: 56px; padding: 0 22px; font-size: 18px;
+           max-width: 100%; }
+  #quiet:active { background: #3a3a3c; }
 
   #days { display: grid; grid-template-columns: repeat(5, 1fr); min-height: 128px; }
   .day { display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -164,6 +168,7 @@
       <div id="sky"></div>
       <div id="greeting"></div>
       <div id="listening" hidden data-fr="Dites « Hey Muse »">Say “Hey Muse”</div>
+      <button id="quiet" type="button" hidden data-fr="Ne pas écouter pendant 1 h">Don't listen for 1 h</button>
     </div>
   </section>
   <section id="days"></section>
@@ -507,11 +512,21 @@ window.setTimers = (list) => { timers = list; drawTimers(); };
 // Redrawn only when there are some: a touch is not lost between two redraws.
 setInterval(() => { if (timers.length && !document.hidden) drawTimers(); }, 1000);
 
-window.setListening = (listening, say) => {
+window.setListening = (listening, say, quiet) => {
   const hint = byId("listening");
   if (say) hint.textContent = say;
-  hint.hidden = !listening;
+  hint.classList.toggle("quiet", !!quiet);
+  hint.hidden = quiet ? false : !listening;
 };
+window.setQuietButton = (shown, label, resume) => {
+  const button = byId("quiet");
+  button.hidden = !shown;
+  if (label) button.textContent = label;
+  button.dataset.action = resume ? "resume" : "pause";
+};
+byId("quiet").addEventListener("click", () => {
+  location.href = "portal-quiet:" + (byId("quiet").dataset.action || "pause");
+});
 
 // The radio and the next alarms: a touch asks the app to stop or remove them.
 window.setChips = (list) => {

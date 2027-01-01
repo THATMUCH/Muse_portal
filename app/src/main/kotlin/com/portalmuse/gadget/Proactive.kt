@@ -43,7 +43,9 @@ object Proactive {
         if (!now) {
             if (!settings.proactive || System.currentTimeMillis() - askedAt < RETRY_MS) return false
             if (settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())) return false
-            if (!ProactiveSchedule.isDue(settings.proactiveDoneAt, ZonedDateTime.now())) return false
+            val clock = ZonedDateTime.now()
+            val quiet = settings.quiet.active(clock.hour * 60 + clock.minute, clock.toInstant().toEpochMilli())
+            if (!ProactiveSchedule.isDue(settings.proactiveDoneAt, clock, quiet)) return false
         }
         val chat = MuseSession.chat(settings.ambientSession()) ?: return false
         running = true
