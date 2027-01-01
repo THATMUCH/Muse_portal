@@ -86,7 +86,10 @@ class MuseCall(
     }
 
     fun interrupt() {
-        thread(name = "call-interrupt") { call?.interrupt() }
+        thread(name = "call-interrupt") {
+            call?.interrupt()
+            videoCall?.interrupt()
+        }
     }
 
     fun start() {

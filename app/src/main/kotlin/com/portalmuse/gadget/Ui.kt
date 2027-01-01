@@ -15,7 +15,10 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import kotlin.math.abs
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -157,5 +160,27 @@ object Ui {
             if (index % 2 == 1) out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return out
+    }
+}
+
+/**
+ * A short tap, including on a scroller. The gesture is not eaten, so a drag still scrolls and a button
+ * still receives its click.
+ */
+fun View.onScreenTap(action: () -> Unit) {
+    val slop = ViewConfiguration.get(context).scaledTouchSlop
+    var downX = 0f
+    var downY = 0f
+    setOnTouchListener { _, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+            }
+            MotionEvent.ACTION_UP -> {
+                if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) action()
+            }
+        }
+        false
     }
 }

@@ -8,9 +8,14 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.View
 import android.view.animation.LinearInterpolator
+import com.portalmuse.core.TurnCue
+import com.portalmuse.core.tr
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+
+/** Bright cyan: frames are leaving for Muse. Green stays for listening that has not left the device. */
+private val SENDING = Color.rgb(0, 210, 255)
 
 /** What the call is doing, as a small moving drawing. */
 class CueView(context: Context) : View(context) {
@@ -36,6 +41,16 @@ class CueView(context: Context) : View(context) {
             invalidate()
         }
 
+    /**
+     * True only while microphone frames are handed to Muse. A voice note records locally and leaves this false,
+     * so the dot stays green.
+     */
+    var sending = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (state != State.IDLE) clock.start()
@@ -53,15 +68,27 @@ class CueView(context: Context) : View(context) {
         val y = height / 2f
         // 0 to 1 and back, once per turn of the clock.
         val swell = abs(sin(phase * PI)).toFloat()
+        paint.style = Paint.Style.FILL
+        // The shapes stay. A cyan ring marks the steps where the microphone is still open.
+        if (sending && (state == State.THINKING || state == State.LOST)) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = size * 0.07f
+            paint.color = SENDING
+            canvas.drawCircle(x, y, size * 0.42f, paint)
+            paint.style = Paint.Style.FILL
+        }
         when (state) {
             State.IDLE -> Unit
-            // A green dot that breathes; faster and wider while a voice is being heard.
+            // Green while the sound is still on the device. Cyan, and larger, while it is sent to Muse.
             State.LISTENING, State.HEARING -> {
                 val beat = if (state == State.HEARING) abs(sin(phase * 3 * PI)).toFloat() else swell
-                paint.color = Color.argb((90 * (1 - beat)).toInt() + 30, 52, 199, 89)
+                val live = if (sending) SENDING else Color.rgb(52, 199, 89)
+                paint.color = Color.argb(
+                    (90 * (1 - beat)).toInt() + 30, Color.red(live), Color.green(live), Color.blue(live),
+                )
                 canvas.drawCircle(x, y, size * (0.30f + 0.20f * beat), paint)
-                paint.color = Color.rgb(52, 199, 89)
-                canvas.drawCircle(x, y, size * 0.22f, paint)
+                paint.color = live
+                canvas.drawCircle(x, y, size * if (sending) 0.28f else 0.22f, paint)
             }
             // Three dots rising one after the other.
             State.THINKING -> for (i in 0..2) {
@@ -86,4 +113,35 @@ class CueView(context: Context) : View(context) {
             }
         }
     }
+}
+
+fun CueView.State.toCue(): TurnCue = when (this) {
+    CueView.State.IDLE -> TurnCue.IDLE
+    CueView.State.LISTENING -> TurnCue.LISTENING
+    CueView.State.HEARING -> TurnCue.HEARING
+    CueView.State.THINKING -> TurnCue.THINKING
+    CueView.State.SPEAKING -> TurnCue.SPEAKING
+    CueView.State.LOST -> TurnCue.LOST
+}
+
+/** What the drawing means, for someone who cannot see the color. */
+fun describeCue(state: CueView.State, sending: Boolean): String = when {
+    state == CueView.State.IDLE -> ""
+    state == CueView.State.SPEAKING -> tr("Speaking, microphone muted", "Parole, micro coupé")
+    sending && (state == CueView.State.LISTENING || state == CueView.State.HEARING) -> tr(
+        "Listening. The microphone is sending.",
+        "Écoute. Le micro envoie.",
+    )
+    sending && state == CueView.State.THINKING -> tr(
+        "Thinking. The microphone is sending.",
+        "Réflexion. Le micro envoie.",
+    )
+    sending && state == CueView.State.LOST -> tr(
+        "Not understood. The microphone is sending.",
+        "Pas compris. Le micro envoie.",
+    )
+    state == CueView.State.LISTENING -> tr("Listening", "Écoute")
+    state == CueView.State.HEARING -> tr("Hearing you", "Je vous entends")
+    state == CueView.State.THINKING -> tr("Thinking", "Réflexion")
+    else -> tr("Not understood", "Pas compris")
 }
