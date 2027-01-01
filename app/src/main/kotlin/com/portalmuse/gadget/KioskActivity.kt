@@ -1,5 +1,7 @@
 package com.portalmuse.gadget
 
+import com.portalmuse.core.Alarm
+import com.portalmuse.core.GentleWake
 import com.portalmuse.core.Countdown
 import com.portalmuse.core.RecipeMove
 import com.portalmuse.core.Room
@@ -84,6 +86,7 @@ class KioskActivity : Activity(), ScreenPresenter {
     private lateinit var shown: ScreenOverlay
     private lateinit var photoFrame: PhotoFrame
     private lateinit var dimmer: NightDimmer
+    private lateinit var glow: SunriseGlow
     private lateinit var questions: QuestionPanel
     private lateinit var photos: PhotoPanel
     private lateinit var apps: AppPanel
@@ -155,6 +158,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         errorBanner = banner(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         pairingBanner = banner(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // Above the page, under every panel: the warm colour of a gentle wake.
+        glow = SunriseGlow(this, root)
         root.addView(errorBanner)
         conversation = ConversationPanel(this, root, onCall = { phone.open() }, onMore = ::showMore) {
             updateListening()
@@ -251,6 +256,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         super.onStart()
         TimerCenter.onChange = ::timersChanged
         AlarmCenter.onChange = ::alarmsChanged
+        AlarmCenter.onSunrise = ::refreshAmbience
         RadioCenter.onChange = ::showChipsOnHome
         AvatarStore.observe(avatarChanged)
         showAvatarOnHome()
@@ -269,6 +275,7 @@ class KioskActivity : Activity(), ScreenPresenter {
         // No listening once the kiosk is off screen: the call is hung up.
         TimerCenter.onChange = null
         AlarmCenter.onChange = null
+        AlarmCenter.onSunrise = null
         RadioCenter.onChange = null
         page.close()
         hub.close()
@@ -401,14 +408,23 @@ class KioskActivity : Activity(), ScreenPresenter {
 
     /** Applies night mode and opens or closes the photo frame, depending on the time and inactivity. */
     private fun refreshAmbience() {
-        if (!::notices.isInitialized) return
+        if (!::notices.isInitialized || !::glow.isInitialized) return
         val now = SystemClock.elapsedRealtime()
         val night = settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())
+        val rising = AlarmCenter.paint()
         val wasDimmed = dimmer.dimmed
+        val wasRising = glow.showing
         val free = !busy() && !keyboardShown
-        dimmer.dimmed = night && free && !notices.hasUrgent && (lastTouch == 0L || now - lastTouch >= NIGHT_WAKE_MS)
+        // A touch lifts the colour for a moment, as it does the night cover, without stopping the ramp.
+        val peek = lastTouch != 0L && now - lastTouch < NIGHT_WAKE_MS && AlarmCenter.ringing == null
+        val showGlow = rising != null && !peek
+        // The ramp is the light in the room: night mode does not cover it.
+        if (showGlow) photoFrame.close()
+        val cover = !showGlow && night && free && !notices.hasUrgent && !peek
+        dimmer.apply(cover, if (showGlow) rising.brightness else null)
+        glow.show(if (showGlow) rising else null)
         holdNotices()
-        val allowed = !night && free && settings.screenAllowed
+        val allowed = rising == null && !night && free && settings.screenAllowed
         val frame = if (allowed) FrameStore.load(this) else null
         val news = if (allowed) ambientNews() else emptyList()
         val wasOpen = photoFrame.isOpen
@@ -419,7 +435,7 @@ class KioskActivity : Activity(), ScreenPresenter {
             photoFrame.open(frame, news)
         }
         // In the dark there is no point decoding the home video.
-        if (wasOpen != photoFrame.isOpen || wasDimmed != dimmer.dimmed) pauseHomeAvatar()
+        if (wasOpen != photoFrame.isOpen || wasDimmed != dimmer.dimmed || wasRising != glow.showing) pauseHomeAvatar()
     }
 
     /** What Muse has to say on the idle screen: the cards, then the first suggestions of the feed. */
@@ -541,7 +557,8 @@ class KioskActivity : Activity(), ScreenPresenter {
         val chips = JSONArray()
         RadioCenter.station?.let { chips.put(JSONObject().put("id", "radio").put("text", "📻 ${it.name}")) }
         AlarmCenter.alarms().take(CHIP_ALARMS).forEach {
-            chips.put(JSONObject().put("id", "alarm-${it.id}").put("text", "⏰ ${it.time}"))
+            val mark = if (it.gentle.enabled) "🌅" else "⏰"
+            chips.put(JSONObject().put("id", "alarm-${it.id}").put("text", "$mark ${it.time}"))
         }
         web.evaluateJavascript("window.setChips && window.setChips($chips)", null)
     }
@@ -571,18 +588,112 @@ class KioskActivity : Activity(), ScreenPresenter {
         }
         val alarmId = id.removePrefix("alarm-").toIntOrNull() ?: return
         val found = AlarmCenter.alarms().firstOrNull { it.id == alarmId } ?: return
+        editAlarm(found)
+    }
+
+    /** Gentle wake, and a Hue room only when the owner allowed the lights. Removing still asks. */
+    private fun editAlarm(found: Alarm) {
+        val choices = intArrayOf(0, 5, 15, 30)
+        val labels = arrayOf(
+            tr("Off", "Non"),
+            tr("5 minutes", "5 minutes"),
+            tr("15 minutes", "15 minutes"),
+            tr("30 minutes", "30 minutes"),
+        )
+        val selected = choices.indexOf(found.gentle.minutes).coerceAtLeast(0)
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(tr("Gentle wake · ${found.time}", "Réveil en douceur · ${found.time}"))
+            .setSingleChoiceItems(labels, selected) { _, which ->
+                val latest = AlarmCenter.alarms().firstOrNull { it.id == found.id } ?: return@setSingleChoiceItems
+                val wake = GentleWake.of(choices[which], latest.gentle.hueRoom, latest.gentle.hueLevel)
+                AlarmCenter.gentle(found.id, wake)
+            }
+            .setPositiveButton(tr("Remove", "Supprimer")) { _, _ -> confirmRemove(found) }
+            .setNegativeButton(tr("Close", "Fermer"), null)
+        if (settings.lightsForMuse && HueCenter.paired(this)) {
+            builder.setNeutralButton(tr("Room lights", "Lumières")) { _, _ ->
+                val latest = AlarmCenter.alarms().firstOrNull { it.id == found.id } ?: return@setNeutralButton
+                chooseSunriseRoom(latest)
+            }
+        }
+        builder.show()
+    }
+
+    private fun confirmRemove(found: Alarm) {
         AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
             .setTitle(tr("Remove the ${found.time} alarm?", "Supprimer le réveil de ${found.time} ?"))
-            .setPositiveButton(tr("Remove", "Supprimer")) { _, _ -> AlarmCenter.cancel(alarmId) }
+            .setPositiveButton(tr("Remove", "Supprimer")) { _, _ -> AlarmCenter.cancel(found.id) }
             .setNegativeButton(tr("Keep", "Garder"), null)
+            .show()
+    }
+
+    /** A room climbs with the screen. Picking one turns a 15 minute ramp on if gentle wake was off. */
+    private fun chooseSunriseRoom(alarm: Alarm) {
+        val id = alarm.id
+        thread(name = "sunrise-rooms") {
+            val rooms = try {
+                HueCenter.rooms(applicationContext)
+            } catch (e: IOException) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val current = AlarmCenter.alarms().firstOrNull { it.id == id } ?: return@runOnUiThread
+                if (rooms == null) {
+                    Toast.makeText(this, HueCenter.unreachable(), Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                if (rooms.isEmpty()) {
+                    Toast.makeText(this, tr(
+                        "No room yet: create one in the Hue app.",
+                        "Aucune pièce : créez-en une dans l'application Hue.",
+                    ), Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val labels = ArrayList<String>()
+                labels.add(tr("No room", "Aucune pièce"))
+                for (room in rooms) {
+                    val mark = if (room.id == current.gentle.hueRoom) " · ${current.gentle.hueLevel} %" else ""
+                    labels.add(room.name + mark)
+                }
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle(tr("Room lights", "Lumières"))
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        val latest = AlarmCenter.alarms().firstOrNull { it.id == id } ?: return@setItems
+                        if (which == 0) {
+                            AlarmCenter.gentle(id, GentleWake.of(latest.gentle.minutes, null, latest.gentle.hueLevel))
+                        } else {
+                            chooseSunriseLevel(latest, rooms[which - 1])
+                        }
+                    }
+                    .setNegativeButton(tr("Close", "Fermer"), null)
+                    .show()
+            }
+        }
+    }
+
+    private fun chooseSunriseLevel(alarm: Alarm, room: Room) {
+        val levels = intArrayOf(30, 60, 100)
+        val labels = levels.map { "$it %" }.toTypedArray()
+        val selected = levels.indexOf(alarm.gentle.hueLevel).let { if (it < 0) 1 else it }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(room.name)
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val latest = AlarmCenter.alarms().firstOrNull { it.id == alarm.id } ?: alarm
+                val minutes = latest.gentle.minutes.takeIf { latest.gentle.enabled } ?: GentleWake.DEFAULT_MINUTES
+                AlarmCenter.gentle(alarm.id, GentleWake.of(minutes, room.id, levels[which]))
+                dialog.dismiss()
+            }
+            .setNegativeButton(tr("Close", "Fermer"), null)
             .show()
     }
 
     private fun alarmsChanged() {
         if (!::notices.isInitialized) return
-        if (AlarmCenter.ringing != null) photoFrame.close()
+        if (AlarmCenter.ringing != null || AlarmCenter.paint() != null) photoFrame.close()
         wakeUp.refresh()
         showChipsOnHome()
+        refreshAmbience()
     }
 
     private fun chooseRoutine() {
@@ -856,16 +967,18 @@ class KioskActivity : Activity(), ScreenPresenter {
         val density = resources.displayMetrics.density
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // The touch that wakes the screen or leaves the frame touches nothing underneath. A question or
-                // an urgent banner already lights the screen.
-                swallowGesture = photoFrame.isOpen || dimmer.dimmed
+                // The touch that wakes the screen, leaves the frame or lifts the sunrise touches nothing underneath.
+                // A panel in front of that colour, such as the ringing alarm, keeps the touch.
+                val inFront = wakeUp.isOpen || questions.isOpen || photos.isOpen || alarm.isOpen ||
+                    lights.isOpen || tiles.isOpen || recipe.isOpen
+                swallowGesture = !inFront && (photoFrame.isOpen || dimmer.dimmed || glow.showing)
                 lastTouch = SystemClock.elapsedRealtime()
                 lastUse = lastTouch
                 if (::apps.isInitialized) apps.touched()
                 if (::feed.isInitialized) feed.touched()
                 if (swallowGesture) {
                     photoFrame.close()
-                    dimmer.dimmed = false
+                    refreshAmbience()
                     holdNotices()
                     pauseHomeAvatar()
                 }

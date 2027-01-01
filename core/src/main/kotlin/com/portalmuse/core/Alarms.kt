@@ -7,10 +7,11 @@ import java.time.ZonedDateTime
 
 /**
  * A wake-up alarm. Without [days] it rings once, at the next [hour]:[minute]. [station]: the radio it plays,
- * `null` for beeps.
+ * `null` for beeps. [gentle] brightens the screen before the ring; it is off until chosen.
  */
 data class Alarm(
     val id: Int, val hour: Int, val minute: Int, val days: Set<DayOfWeek>, val label: String?, val station: String?,
+    val gentle: GentleWake = GentleWake.OFF,
 ) {
     val time get() = "%02d:%02d".format(hour, minute)
 
@@ -25,6 +26,31 @@ data class Alarm(
         fun day(name: String): DayOfWeek? = NAMES[name.trim().lowercase()]
         fun dayName(day: DayOfWeek) = day.name.take(3).lowercase()
     }
+
+    /** The stored form. Gentle wake is omitted while it is off, so older lists still read. */
+    fun toStored(): JSONObject = JSONObject()
+        .put("id", id).put("hour", hour).put("minute", minute)
+        .put("days", JSONArray(days.map(DayOfWeek::getValue)))
+        .putOpt("label", label).putOpt("station", station)
+        .apply {
+            if (gentle.enabled) put("gentle", gentle.minutes)
+            if (gentle.hueRoom != null) put("hueRoom", gentle.hueRoom).put("hueLevel", gentle.hueLevel)
+        }
+}
+
+/** One alarm as [Alarm.toStored] wrote it. A missing gentle wake is off. */
+fun alarmFromStored(item: JSONObject): Alarm {
+    val days = item.getJSONArray("days")
+    return Alarm(
+        item.getInt("id"), item.getInt("hour"), item.getInt("minute"),
+        (0 until days.length()).map { DayOfWeek.of(days.getInt(it)) }.toSet(),
+        item.optString("label").ifEmpty { null }, item.optString("station").ifEmpty { null },
+        GentleWake.of(
+            item.optInt("gentle"),
+            item.optString("hueRoom").ifEmpty { null },
+            if (item.has("hueLevel")) item.optInt("hueLevel") else GentleWake.DEFAULT_LEVEL,
+        ),
+    )
 }
 
 interface AlarmHost {
@@ -40,12 +66,14 @@ class AlarmCommands(private val host: AlarmHost) : CommandSet {
     override fun specs(): Map<String, JSONObject> = linkedMapOf(
         SET to Specs.of(
             "Set a wake-up alarm that rings on the device, with a radio station or beeps. It rings even if the " +
-                "device is offline at that time. Use it for \"wake me up at 7\"; use timer.start for durations.",
+                "device is offline at that time. Use it for \"wake me up at 7\"; use timer.start for durations. " +
+                "Optional gentle brightens the screen before the alarm. It does not change the lights.",
             JSONObject().put("time", Specs.field("string", "Local time, HH:MM.")),
             JSONObject()
                 .put("days", Specs.field("array", "Repeat on these days: mon, tue, wed, thu, fri, sat, sun. Omit to ring once."))
                 .put("label", Specs.field("string", "What it is for, in the person's language."))
-                .put("station", Specs.field("string", "Radio to wake up with: " + Stations.ALL.joinToString { it.id } + ".")),
+                .put("station", Specs.field("string", "Radio to wake up with: " + Stations.ALL.joinToString { it.id } + "."))
+                .put("gentle", Specs.field("integer", "Minutes the screen brightens before the alarm: 5, 15 or 30.")),
         ),
         LIST to Specs.of("List the alarms.", JSONObject(), JSONObject()),
         CANCEL to Specs.of(
@@ -77,7 +105,16 @@ class AlarmCommands(private val host: AlarmHost) : CommandSet {
         }
         val station = Specs.text(params, "station", 40)
         if (station != null && Stations.byId(station) == null) return Specs.error("unknown station")
-        val alarm = Alarm(0, minute / 60, minute % 60, days, Specs.text(params, "label", 40), station)
+        val gentle = if (!params.has("gentle")) {
+            0
+        } else {
+            val minutes = (params.opt("gentle") as? Number)?.toInt()
+            if (minutes == null || minutes !in GentleWake.CHOICES) return Specs.error("gentle must be 5, 15 or 30")
+            minutes
+        }
+        val alarm = Alarm(
+            0, minute / 60, minute % 60, days, Specs.text(params, "label", 40), station, GentleWake.of(gentle),
+        )
         val saved = host.addAlarm(alarm) ?: return Specs.error("too many alarms; cancel one first")
         return Specs.ok(describe(saved))
     }
@@ -85,6 +122,7 @@ class AlarmCommands(private val host: AlarmHost) : CommandSet {
     private fun describe(alarm: Alarm) = JSONObject().put("id", alarm.id).put("time", alarm.time)
         .put("days", JSONArray(alarm.days.map(Alarm::dayName))).putOpt("label", alarm.label)
         .putOpt("station", alarm.station)
+        .apply { if (alarm.gentle.enabled) put("gentle", alarm.gentle.minutes) }
 
     private companion object {
         const val SET = "alarm.set"

@@ -36,6 +36,9 @@ object HueCenter {
     private val main = Handler(Looper.getMainLooper())
     /** Orders given on the screen or aloud, one after the other. */
     private val orders = Executors.newSingleThreadExecutor()
+    private val sunriseLock = Any()
+    /** The latest gentle-wake level still to send, per room. */
+    private val sunriseDue = LinkedHashMap<String, Int>()
     private val pairing = AtomicBoolean()
     @Volatile private var known = Surroundings()
     @Volatile private var transport: HueHttps? = null
@@ -161,6 +164,31 @@ object HueCenter {
     }
 
     fun unreachable() = tr("The lights do not answer.", "Les lumières ne répondent pas.")
+
+    /**
+     * Raises one room as a gentle wake climbs. Later steps replace earlier ones still waiting, so a slow
+     * bridge does not queue a ramp of stale levels. The room id is not logged.
+     */
+    fun brighten(context: Context, roomId: String, percent: Int) {
+        if (!Regex("[1-9][0-9]{0,5}").matches(roomId)) return
+        val level = percent.coerceIn(1, 100)
+        val app = context.applicationContext
+        synchronized(sunriseLock) { sunriseDue[roomId] = level }
+        orders.execute {
+            val due = synchronized(sunriseLock) {
+                sunriseDue.toMap().also { sunriseDue.clear() }
+            }
+            if (due.isEmpty()) return@execute
+            for ((room, wanted) in due) {
+                try {
+                    set(app, room, true, wanted, null)
+                    Log.i(TAG, "lights: sunrise step")
+                } catch (e: IOException) {
+                    Log.i(TAG, "lights: sunrise failed (${e.javaClass.simpleName})")
+                }
+            }
+        }
+    }
 
     /**
      * Looks for the bridge, then waits for its button to be pressed. [done] gets, on the main thread, whether it
