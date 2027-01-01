@@ -84,6 +84,7 @@ class MaintenanceMenu(
     private val tell: (String) -> Unit,
     private val reload: () -> Unit,
     private val onDiagnostics: () -> Unit,
+    private val onBrightnessChanged: () -> Unit,
 ) {
     private val secrets = SecretStore(activity)
 
@@ -258,6 +259,12 @@ class MaintenanceMenu(
         tr("Screen", "Écran"),
         buildList {
             add(Entry(tr("Night mode: ${nightSummary()}", "Mode nuit : ${nightSummary()}"), ::nightMenu))
+            if (RoomLight.present(activity)) {
+                add(Entry(tr(
+                    "Brightness: ${brightnessSummary()}",
+                    "Luminosité : ${brightnessSummary()}",
+                ), ::brightnessMenu))
+            }
             add(Entry(tr("Theme: ${settings.theme.label}", "Thème : ${settings.theme.label}")) {
                 choose(tr("Theme", "Thème"), Theme.entries.map { it.label }, settings.theme.ordinal) {
                     settings.theme = Theme.entries[it]
@@ -634,6 +641,73 @@ class MaintenanceMenu(
             "Muse may no longer use the screen.",
             "Muse ne peut plus utiliser l'écran.",
         ))
+    }
+
+    private fun brightnessSummary(): String {
+        val light = settings.roomLight
+        val mode = if (light.automatic) tr("automatic", "automatique") else tr("manual", "manuel")
+        return if (light.automatic) "$mode, ${offsetLabel(light.offset)}" else mode
+    }
+
+    private fun offsetLabel(offset: Int) = when (offset.coerceIn(-3, 3)) {
+        -3 -> tr("much darker", "beaucoup plus sombre")
+        -2 -> tr("darker", "plus sombre")
+        -1 -> tr("a little darker", "un peu plus sombre")
+        1 -> tr("a little brighter", "un peu plus clair")
+        2 -> tr("brighter", "plus clair")
+        3 -> tr("much brighter", "beaucoup plus clair")
+        else -> tr("as measured", "comme mesuré")
+    }
+
+    private fun brightnessMenu() {
+        val light = settings.roomLight
+        val entries = buildList {
+            add((if (light.automatic) tr("Automatic: yes", "Automatique : oui") else tr(
+                "Automatic: no",
+                "Automatique : non",
+            )) to {
+                settings.roomLight = light.copy(automatic = !light.automatic)
+                onBrightnessChanged()
+                brightnessMenu()
+            })
+            if (light.automatic) {
+                add(tr(
+                    "Shift: ${offsetLabel(light.offset)}",
+                    "Décalage : ${offsetLabel(light.offset)}",
+                ) to ::chooseOffset)
+                add((if (light.darkTheme) tr(
+                    "Dark theme in the dark: yes",
+                    "Thème sombre dans le noir : oui",
+                ) else tr(
+                    "Dark theme in the dark: no",
+                    "Thème sombre dans le noir : non",
+                )) to {
+                    settings.roomLight = light.copy(darkTheme = !light.darkTheme)
+                    onBrightnessChanged()
+                    brightnessMenu()
+                })
+            }
+        }
+        dialog().setTitle(tr("Brightness", "Luminosité"))
+            .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
+            .setNegativeButton(tr("Close", "Fermer"), null)
+            .setNeutralButton(tr("Back", "Retour")) { _, _ -> screenMenu() }
+            .show()
+    }
+
+    private fun chooseOffset() {
+        val labels = (-3..3).map { offsetLabel(it) }
+        val current = settings.roomLight.offset.coerceIn(-3, 3) + 3
+        dialog()
+            .setTitle(tr("Brighter or darker", "Plus clair ou plus sombre"))
+            .setSingleChoiceItems(labels.toTypedArray(), current) { shown, which ->
+                settings.roomLight = settings.roomLight.copy(offset = which - 3)
+                shown.dismiss()
+                onBrightnessChanged()
+                brightnessMenu()
+            }
+            .setNegativeButton(tr("Cancel", "Annuler"), null)
+            .show()
     }
 
     private fun isNight() = settings.night.isNight(Clock.minuteOfDay(), System.currentTimeMillis())

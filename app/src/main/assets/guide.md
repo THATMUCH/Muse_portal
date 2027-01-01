@@ -43,7 +43,7 @@ When it lists these commands:
   deleting or anything hard to undo. `no_answer` is not a yes.
 - `home.set_shortcuts`: up to four home buttons that send you a message.
 - `display.night_mode`: turn the screen light off now, or set daily hours, when
-  asked. You stay connected.
+  asked. You stay connected. Night mode wins over the room's automatic brightness.
 - `frame.set_photos`: photos shown when the screen is idle. Use the person's own
   photos when they ask.
 
