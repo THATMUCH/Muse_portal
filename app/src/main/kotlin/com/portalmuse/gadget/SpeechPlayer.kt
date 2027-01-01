@@ -39,6 +39,15 @@ class SpeechPlayer {
     private val main = Handler(Looper.getMainLooper())
     private var current: Reading? = null
 
+    /**
+     * Called on the main thread when playback starts and when it ends. Not called if nothing was played.
+     * A late start from a reading that was already stopped is dropped.
+     */
+    var onActive: ((Boolean) -> Unit)? = null
+
+    /** Bumped by [stop], so a reading that was cut cannot announce itself afterwards. */
+    @Volatile private var generation = 0
+
     /** Adds a message; no effect if it is already queued. */
     fun add(chat: MuseChat, messageId: String) {
         val reading = current ?: Reading().also { created ->
@@ -56,6 +65,7 @@ class SpeechPlayer {
     }
 
     fun stop() {
+        generation++
         current?.let {
             it.stopped.set(true)
             it.queue.put(END)
@@ -64,19 +74,31 @@ class SpeechPlayer {
     }
 
     private fun read(chat: MuseChat, reading: Reading) {
+        val token = generation
+        var announced = false
         var outcome = Outcome(false, null)
         var failed = false
-        while (!reading.stopped.get()) {
-            val id = reading.queue.take()
-            if (id == END) break
-            if (failed) continue
-            outcome = try {
-                speak(chat, id, reading.stopped)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "voice: playback failed (${e.javaClass.simpleName})")
-                Outcome(false, null)
+        try {
+            while (!reading.stopped.get()) {
+                val id = reading.queue.take()
+                if (id == END) break
+                if (failed) continue
+                outcome = try {
+                    speak(chat, id, reading.stopped) {
+                        // The microphone listens only while sound is actually coming out.
+                        if (!announced && token == generation) {
+                            announced = true
+                            main.post { if (token == generation) onActive?.invoke(true) }
+                        }
+                    }
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "voice: playback failed (${e.javaClass.simpleName})")
+                    Outcome(false, null)
+                }
+                failed = !outcome.played
             }
-            failed = !outcome.played
+        } finally {
+            if (announced) main.post { if (token == generation) onActive?.invoke(false) }
         }
         main.post {
             if (current === reading && !reading.stopped.get()) {
@@ -86,8 +108,8 @@ class SpeechPlayer {
         }
     }
 
-    /** Blocks until the end of playback or until stopped. */
-    private fun speak(chat: MuseChat, id: String, stopped: AtomicBoolean): Outcome {
+    /** Blocks until the end of playback or until stopped. [onStarted] runs on this thread, once sound starts. */
+    private fun speak(chat: MuseChat, id: String, stopped: AtomicBoolean, onStarted: () -> Unit): Outcome {
         val audio = GrowingAudio()
         var status: Int? = null
         val download = thread(name = "reply-voice-download") {
@@ -102,11 +124,11 @@ class SpeechPlayer {
                 Log.i(TAG, "voice: no sound (HTTP $status)")
                 return Outcome(false, status?.takeIf { it !in 200..299 })
             }
-            var played = playThrough(audio, stopped)
+            var played = playThrough(audio, stopped, onStarted)
             if (!played && !stopped.get()) {
                 // Playing on the fly failed: try again once everything has arrived.
                 download.join(MAX_PLAY_MS)
-                played = playThrough(audio, stopped)
+                played = playThrough(audio, stopped, onStarted)
             }
             Log.i(TAG, "voice: ${audio.length / 1024} KB, ${if (played) "played" else "not played"}")
             return Outcome(played, null)
@@ -115,7 +137,7 @@ class SpeechPlayer {
         }
     }
 
-    private fun playThrough(audio: GrowingAudio, stopped: AtomicBoolean): Boolean {
+    private fun playThrough(audio: GrowingAudio, stopped: AtomicBoolean, onStarted: () -> Unit): Boolean {
         val player = MediaPlayer()
         val ended = CountDownLatch(1)
         val completed = AtomicBoolean()
@@ -136,6 +158,7 @@ class SpeechPlayer {
             player.setDataSource(audio)
             player.prepare()
             player.start()
+            onStarted()
             Log.i(TAG, "voice: playback started")
             val deadline = System.currentTimeMillis() + MAX_PLAY_MS
             while (!stopped.get() && System.currentTimeMillis() < deadline) {
