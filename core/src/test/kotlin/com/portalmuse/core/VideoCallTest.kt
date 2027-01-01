@@ -330,7 +330,7 @@ class VideoCallTest {
             listOf(
                 CallEvent.Connected, CallEvent.Heard("i1", "Quelle ", false),
                 CallEvent.Heard("i1", "Quelle heure ?", true), CallEvent.Words("Midi", false),
-                CallEvent.Words("Midi.", true), CallEvent.Ignored("i1"),
+                CallEvent.Words("Midi.", true), CallEvent.Ignored("i1", false),
             ),
             shown.toList(),
         )
@@ -343,6 +343,16 @@ class VideoCallTest {
         val vm = vm(relay = { listOf(speech) }, relayAfter = 700, relayed = { heardAt = System.nanoTime() })
         assertEquals(CallResult.Ended(CallEnd.IDLE), start(vm, idle = 1_500).result())
         assertTrue(heardAt != 0L && (System.nanoTime() - heardAt) / 1_000_000 >= 1_300)
+    }
+
+    @Test fun threeIgnoredTurnsHangUpAVideoCall() {
+        edge.speak = false
+        fun drop(id: String) =
+            JSONObject().put("type", "hatch.voice.input_suppressed").put("item_id", id).put("reason", "noise")
+        assertEquals(
+            CallResult.Ended(CallEnd.NOT_CAUGHT),
+            start(vm(relay = { listOf(drop("a"), drop("b"), drop("c")) })).result(),
+        )
     }
 
     @Test fun aWakeCallWithoutAnyReplyCloses() {

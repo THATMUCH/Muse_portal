@@ -1,6 +1,8 @@
 package com.portalmuse.gadget
 
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.os.Handler
@@ -24,13 +26,14 @@ private const val END = ""
  * Reads the messages of a reply aloud, one after the other, as they are announced. Methods are called from the
  * main thread.
  */
-class SpeechPlayer {
+class SpeechPlayer(private val audioManager: AudioManager? = null) {
     /** [status]: the HTTP status of a refusal, `null` if everything was read or on a cut. */
     class Outcome(val played: Boolean, val status: Int?)
 
     /** One playback: the queue of messages, `null` meaning no more will come. */
     private class Reading {
         val stopped = AtomicBoolean()
+        @Volatile var stopReason = ""
         val queue = LinkedBlockingQueue<String>()
         val known = HashSet<String>()
         @Volatile var onDone: ((Outcome) -> Unit)? = null
@@ -55,8 +58,13 @@ class SpeechPlayer {
         reading.queue.put(END)
     }
 
-    fun stop() {
+    fun isActive(): Boolean = current?.stopped?.get() == false
+
+    /** [reason] is a short label, never the words being read. */
+    fun stop(reason: String) {
+        Log.i(TAG, "voice: stop ($reason)")
         current?.let {
+            it.stopReason = reason
             it.stopped.set(true)
             it.queue.put(END)
         }
@@ -71,7 +79,7 @@ class SpeechPlayer {
             if (id == END) break
             if (failed) continue
             outcome = try {
-                speak(chat, id, reading.stopped)
+                speak(chat, id, reading)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "voice: playback failed (${e.javaClass.simpleName})")
                 Outcome(false, null)
@@ -87,7 +95,8 @@ class SpeechPlayer {
     }
 
     /** Blocks until the end of playback or until stopped. */
-    private fun speak(chat: MuseChat, id: String, stopped: AtomicBoolean): Outcome {
+    private fun speak(chat: MuseChat, id: String, reading: Reading): Outcome {
+        val stopped = reading.stopped
         val audio = GrowingAudio()
         var status: Int? = null
         val download = thread(name = "reply-voice-download") {
@@ -102,11 +111,11 @@ class SpeechPlayer {
                 Log.i(TAG, "voice: no sound (HTTP $status)")
                 return Outcome(false, status?.takeIf { it !in 200..299 })
             }
-            var played = playThrough(audio, stopped)
+            var played = playThrough(audio, reading)
             if (!played && !stopped.get()) {
                 // Playing on the fly failed: try again once everything has arrived.
                 download.join(MAX_PLAY_MS)
-                played = playThrough(audio, stopped)
+                played = playThrough(audio, reading)
             }
             Log.i(TAG, "voice: ${audio.length / 1024} KB, ${if (played) "played" else "not played"}")
             return Outcome(played, null)
@@ -115,21 +124,35 @@ class SpeechPlayer {
         }
     }
 
-    private fun playThrough(audio: GrowingAudio, stopped: AtomicBoolean): Boolean {
+    private fun playThrough(audio: GrowingAudio, reading: Reading): Boolean {
         val player = MediaPlayer()
         val ended = CountDownLatch(1)
         val completed = AtomicBoolean()
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val focus = audioManager?.let { manager ->
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener { change ->
+                    val at = runCatching { player.currentPosition }.getOrDefault(-1)
+                    Log.i(TAG, "voice: audio focus $change at $at ms")
+                }
+                .build()
+                .also { manager.requestAudioFocus(it) }
+        }
         return try {
-            player.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-            )
+            player.setAudioAttributes(attributes)
             player.setOnCompletionListener {
                 completed.set(true)
                 ended.countDown()
             }
-            player.setOnErrorListener { _, what, extra ->
-                Log.w(TAG, "voice: player failed ($what, $extra)")
+            player.setOnErrorListener { mp, what, extra ->
+                val at = runCatching { mp.currentPosition }.getOrDefault(-1)
+                Log.w(
+                    TAG,
+                    "voice: player failed ($what, $extra) at $at ms, buffered ${audio.length} bytes, " +
+                        "finished=${audio.isFinished()}",
+                )
                 ended.countDown()
                 true
             }
@@ -138,16 +161,27 @@ class SpeechPlayer {
             player.start()
             Log.i(TAG, "voice: playback started")
             val deadline = System.currentTimeMillis() + MAX_PLAY_MS
-            while (!stopped.get() && System.currentTimeMillis() < deadline) {
+            while (!reading.stopped.get() && System.currentTimeMillis() < deadline) {
                 if (ended.await(100, TimeUnit.MILLISECONDS)) break
             }
-            if (stopped.get()) Log.i(TAG, "voice: interrupted after ${player.currentPosition} ms")
+            val at = runCatching { player.currentPosition }.getOrDefault(-1)
+            if (reading.stopped.get()) {
+                val why = reading.stopReason.ifEmpty { "unspecified" }
+                Log.i(TAG, "voice: interrupted after $at ms ($why), buffered ${audio.length} bytes")
+                return false
+            }
+            // Android 10 can report the end while the file is still arriving. Play it again once it has.
+            if (completed.get() && !audio.isFinished()) {
+                Log.w(TAG, "voice: playback ended early at $at ms, buffered ${audio.length} bytes, source not finished")
+                return false
+            }
             completed.get()
         } catch (e: IOException) {
             false
         } catch (e: IllegalStateException) {
             false
         } finally {
+            focus?.let { audioManager.abandonAudioFocusRequest(it) }
             player.release()
         }
     }
@@ -189,6 +223,8 @@ class SpeechPlayer {
 
         /** Called by each player being released: the source must be reusable. */
         override fun close() = Unit
+
+        fun isFinished(): Boolean = synchronized(lock) { finished }
 
         fun dismiss() = synchronized(lock) {
             dismissed = true

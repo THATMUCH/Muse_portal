@@ -55,9 +55,12 @@ class ConversationPanel(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val settings = Settings(activity)
-    private val autoClose = Runnable { close() }
+    private val autoClose = Runnable { close("auto close") }
     private var recorder: VoiceRecorder? = null
-    private val voice = SpeechPlayer()
+    private val voice = SpeechPlayer(activity.getSystemService(AudioManager::class.java))
+
+    /** A reply is being read aloud. The wake word and the feed must not cut it off. */
+    val isReadingAloud get() = voice.isActive()
     /** The user stopped the reading aloud of the current request. */
     private var hushed = false
     private var waiting = false
@@ -137,13 +140,13 @@ class ConversationPanel(
         setOnClickListener {
             hushed = true
             Log.i(TAG, "voice: stop requested on screen")
-            stopVoice()
+            stopVoice("stop reading pressed")
             // The reply may still be being written: only then give the buttons back.
             if (!waiting) idle("")
         }
     }
     private val dismiss = Ui.round(activity, R.drawable.ic_close, Ui.SURFACE, tr("Close", "Fermer")).apply {
-        setOnClickListener { close() }
+        setOnClickListener { close("dismiss") }
     }
 
     private val panel: FrameLayout = FrameLayout(activity).apply {
@@ -175,6 +178,10 @@ class ConversationPanel(
 
     /** A wake call heard nothing or could not connect. Same path as a typed message. */
     fun listenFromWake() {
+        if (voice.isActive()) {
+            Log.i(TAG, "voice note: reply still playing, microphone not opened")
+            return
+        }
         Log.i(TAG, "voice note: opened after the call")
         if (!isOpen) show()
         startListening()
@@ -290,8 +297,8 @@ class ConversationPanel(
         asked.visibility = View.GONE
     }
 
-    private fun stopVoice() {
-        voice.stop()
+    private fun stopVoice(reason: String) {
+        voice.stop(reason)
         hush.visibility = View.GONE
     }
 
@@ -332,8 +339,8 @@ class ConversationPanel(
         }
     }
 
-    fun close() {
-        stopVoice()
+    fun close(reason: String = "closed") {
+        stopVoice(reason)
         waiting = false
         turn++
         main.removeCallbacks(autoClose)
@@ -379,7 +386,7 @@ class ConversationPanel(
     }
 
     private fun startListening() {
-        stopVoice()
+        stopVoice("microphone opened")
         main.removeCallbacks(autoClose)
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Trace.error(DiagFormat.microphone(false))
@@ -466,7 +473,7 @@ class ConversationPanel(
 
     private fun send(request: (MuseChat, (ChatProgress) -> Unit, () -> Boolean) -> ChatResult) {
         val chat = chat() ?: return unreachable().also { asked.visibility = View.GONE }
-        stopVoice()
+        stopVoice("new message")
         hushed = false
         waiting = true
         main.removeCallbacks(autoClose)
