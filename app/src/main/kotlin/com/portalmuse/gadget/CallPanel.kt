@@ -20,8 +20,8 @@ import com.portalmuse.core.CallFailure
 import com.portalmuse.core.CallResult
 import com.portalmuse.core.DiagFormat
 import com.portalmuse.core.TileExchange
+import com.portalmuse.core.capturedAudioDecision
 import com.portalmuse.core.openVoiceNoteAfterWake
-import com.portalmuse.core.sendCapturedUtterance
 
 private const val MICROPHONE_REQUEST = 8
 /** Time to read why the call ended, before going back to the home screen. */
@@ -43,7 +43,7 @@ class CallPanel(
     private val onHangUp: () -> Unit,
     /** A wake call heard nothing or could not connect: the voice note takes over. */
     private val onWakeFailed: () -> Unit = {},
-    /** Words already captured while connecting, sent as a voice note after Muse set them aside. */
+    /** Words already captured while connecting. Not used when the call ended with nothing asked. */
     private val onCaptured: (ByteArray) -> Unit = {},
     private val onVisibility: () -> Unit,
 ) {
@@ -480,12 +480,14 @@ class CallPanel(
         val result = (outcome as? MuseCall.Outcome.Finished)?.result
         val end = (result as? CallResult.Ended)?.end
         val failure = (result as? CallResult.Failed)?.failure
-        if (utterance != null && utterance.isNotEmpty() && sendCapturedUtterance(
-                wakeCall, settings.voiceNoteFallback, hadSpeechWhileConnecting = true, suppressed, end,
-            )
-        ) {
+        val captured = utterance?.takeIf { it.isNotEmpty() }
+        val audio = capturedAudioDecision(
+            wakeCall, settings.voiceNoteFallback, hadSpeechWhileConnecting = captured != null, suppressed, end,
+        )
+        audio.skipReason?.let { Trace.info(it) }
+        if (captured != null && audio.upload) {
             close()
-            onCaptured(utterance)
+            onCaptured(captured)
             return
         }
         if (openVoiceNoteAfterWake(
