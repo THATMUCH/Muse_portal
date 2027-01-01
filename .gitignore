@@ -7,6 +7,8 @@ local.properties
 *.jks
 # dependencies downloaded by tools/prepare-wakeword.sh
 third_party/
+# A personal wake-verify model. It does not belong in the repository.
+*.tflite
 .cxx/
 # never any secret
 .env
